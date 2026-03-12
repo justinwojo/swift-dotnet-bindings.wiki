@@ -148,7 +148,7 @@ Generic containing types (e.g., `SwiftArray<T>`, custom generic wrappers) skip `
 
 This is accepted technical debt — the VWT destroy path works correctly but bypasses the @_cdecl wrapper layer. It affects a small number of types and has no known runtime issues.
 
-See [Ownership](Ownership.md) for the full set of boundary ownership rules.
+See [Ownership](Ownership) for the full set of boundary ownership rules.
 
 ---
 
@@ -167,6 +167,6 @@ These are explicitly out of scope to maintain focus:
 
 ## Next Steps
 
-- **[Troubleshooting](Troubleshooting.md)** — Solutions for specific errors
-- **[Supported Features](Supported-Features.md)** — What does work
-- **[Architecture](Architecture.md)** — How the generator handles these constraints
+- **[Troubleshooting](Troubleshooting)** — Solutions for specific errors
+- **[Supported Features](Supported-Features)** — What does work
+- **[Architecture](Architecture)** — How the generator handles these constraints

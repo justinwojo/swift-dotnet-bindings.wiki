@@ -126,5 +126,5 @@ dotnet build
 
 ## Next Steps
 
-- **[SwiftUI Interop](SwiftUI-Interop.md)** — Bridge hints and SwiftUI view customization
-- **[Troubleshooting](Troubleshooting.md)** — Common errors and how to fix them
+- **[SwiftUI Interop](SwiftUI-Interop)** — Bridge hints and SwiftUI view customization
+- **[Troubleshooting](Troubleshooting)** — Common errors and how to fix them

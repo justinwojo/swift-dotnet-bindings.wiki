@@ -183,7 +183,7 @@ dotnet run --project src/Swift.Bindings/src -- \
 | `{Module}.ObjC.{Platform}.csproj` | Ready-to-build binding project (`<IsBindingProject>true`) |
 | `binding-metadata.props` | Extracted framework metadata |
 
-See [Customization](Customization.md) for the full set of CLI options.
+See [Customization](Customization) for the full set of CLI options.
 
 ---
 
@@ -261,8 +261,8 @@ The report helps you understand coverage gaps and decide if manual Swift wrapper
 
 ## Next Steps
 
-- **[Supported Features](Supported-Features.md)** — Full list of what Swift features are covered
-- **[Customization](Customization.md)** — CLI options, MSBuild properties, namespace control
-- **[SwiftUI Interop](SwiftUI-Interop.md)** — SwiftUI bridge usage, bridge hints, async views
-- **[Troubleshooting](Troubleshooting.md)** — Common errors and how to fix them
-- **[Known Limitations](Known-Limitations.md)** — Platform constraints and workarounds
+- **[Supported Features](Supported-Features)** — Full list of what Swift features are covered
+- **[Customization](Customization)** — CLI options, MSBuild properties, namespace control
+- **[SwiftUI Interop](SwiftUI-Interop)** — SwiftUI bridge usage, bridge hints, async views
+- **[Troubleshooting](Troubleshooting)** — Common errors and how to fix them
+- **[Known Limitations](Known-Limitations)** — Platform constraints and workarounds
