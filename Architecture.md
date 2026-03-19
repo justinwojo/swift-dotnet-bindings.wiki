@@ -95,8 +95,6 @@ The `Marshaler` decides how each Swift type crosses the interop boundary. Types 
 | **Unknown** | Unsupported type | Pruned from output |
 
 The marshaler also handles:
-- **Mono JIT risk detection** — flags methods that would trigger the Mono crash
-- **ArraySlice normalization** — converts `ArraySlice<T>` parameters to `Array<T>` via Swift wrappers
 - **Protocol proxy generation** — determines which protocols need C# implementation support
 
 ## Step 5: Code Emission
@@ -105,7 +103,7 @@ The `Emitter` generates both C# and Swift code. It's organized by concern:
 
 ### C# Emission
 
-- **TypeEmitter** — class/struct/enum declarations
+- **Type Handlers** (`ClassHandler`, `FrozenStructHandler`, `NonFrozenStructHandler`, `EnumHandler`, `ProtocolHandler`) — class/struct/enum/protocol declarations
 - **MethodHandler** — method bodies with P/Invoke calls
 - **PInvokeEmitter** — `[LibraryImport]` declarations with correct entry points and calling conventions
 - **ClosureEmitter** — closure callback + return marshalling
@@ -115,9 +113,10 @@ The `Emitter` generates both C# and Swift code. It's organized by concern:
 
 ### Swift Emission
 
+- **@_cdecl wrappers** — C-callable entry points for constructors, methods, and properties where the calling convention requires C compatibility (non-blittable types, float-field structs, dispatch thunks, etc.)
 - **Async wrappers** — `@_cdecl` functions that bridge async Swift calls to C# callbacks
-- **Protocol dispatch stubs** — `@_silgen_name` functions for witness table access
-- **Closure Cdecl wrappers** — `@_silgen_name` functions that convert `@convention(c)` closures to `@convention(swift)`
+- **Protocol dispatch stubs** — functions for witness table access
+- **Closure Cdecl wrappers** — functions that convert `@convention(c)` closures to `@convention(swift)`
 - **ArraySlice normalizers** — wrappers that convert `ArraySlice<T>` to `Array<T>`
 - **SwiftUI bridge** — `UIHostingController` wrapper with `@_cdecl` exports
 
@@ -185,7 +184,7 @@ The ObjC pipeline uses Xcode's built-in `clang` — no external dependencies. Th
 
 Swift uses automatic reference counting (ARC). The generated bindings integrate with this via `SafeHandle`:
 
-- **Class instances**: Wrapped in `SwiftSafeHandle<T>`. `retain` on creation, `release` on `Dispose()` or GC finalization.
+- **Class instances**: Wrapped in `SwiftClassHandle<T>`. `retain` on creation, `release` on `Dispose()` or GC finalization. See [Ownership](Ownership).
 - **Struct instances**: Copied into managed memory. Value witness table operations handle initialization and destruction.
 - **String marshalling**: `SwiftString` manages the native string lifecycle. Conversion to/from `string` involves UTF-8 encoding at the boundary.
 
@@ -195,29 +194,33 @@ The `SwiftBindings.Runtime` package provides the core interop types: `SwiftStrin
 
 Generated P/Invoke declarations use two calling conventions:
 
-- **`CallConvSwift`** — the Swift calling convention, which uses additional registers for `self`, error, and async context. Used for direct calls into Swift dylibs.
-- **`CallConvCdecl`** — standard C calling convention. Used for `@_cdecl` wrapper functions, SwiftUI bridge, and Mono JIT workaround paths.
+- **`CallConvSwift`** — .NET's Swift calling convention, which routes `self` to register x20, errors to x21, and indirect results to x8 on ARM64. It also handles struct lowering — decomposing value types into register-sized primitives per the Swift ABI spec. Used by ~29% of P/Invokes for methods with purely blittable signatures.
+- **`CallConvCdecl`** — standard C calling convention, used by ~67% of P/Invokes via generated `@_cdecl` Swift wrapper functions. The primary driver is that `CallConvSwift` only supports blittable types — any method touching `String`, `Optional`, `Array`, or class instances needs a wrapper. Additional wrappers handle Swift ABI patterns that C# P/Invoke can't express (vtable dispatch, hidden metatype parameters, closure bridging). Also used for SwiftUI bridge and runtime helper functions.
 
-For non-final class methods with library evolution enabled, the generator uses dispatch thunk symbols (`Tj` suffix) instead of direct function symbols.
+These percentages are averages across 51 third-party library bindings. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture) for the full breakdown.
 
 ## Project Structure
 
 ```
 src/
 ├── Swift.Bindings/src/          Generator
+│   ├── Configuration/           Input resolution (XCFrameworkResolver, SwiftWrapperCompiler)
 │   ├── Parser/                  ABI JSON → type model
+│   ├── Demangler/               Swift symbol name demangling
 │   ├── TypeDatabase/            Type mapping + resolution
 │   ├── Marshaler/               Boundary crossing decisions
 │   ├── Emitter/                 C# + Swift code generation
 │   ├── Model/                   Internal type model
-│   └── ObjC/                    ObjC pipeline (clang AST → binding defs)
+│   ├── ObjC/                    ObjC pipeline (clang AST → binding defs)
+│   └── Reporting/               Binding report generation
 ├── Swift.Runtime/src/           Runtime library
 │   └── Swift/                   SwiftString, SwiftArray, ARC, SafeHandle
+├── Swift.Analyzers/             Roslyn analyzer (SB1001: undisposed ISwiftObject)
 ├── Swift.Bindings.Sdk/          MSBuild SDK package
 └── Swift.Bindings.Templates/    dotnet new template
 
 TestFramework/                   Comprehensive test library + runtime tests
-validation-libraries.json        Library validation manifest (46 libraries, 88 targets)
+validation-libraries.json        Library validation manifest (46 libraries, 90 targets)
 scripts/                         Fetch + build infrastructure
 ```
 

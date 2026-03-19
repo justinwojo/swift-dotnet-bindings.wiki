@@ -1,0 +1,89 @@
+# Frequently Asked Questions
+
+## General
+
+### What is this project?
+
+Swift Bindings generates C# bindings from compiled Swift (or Objective-C) frameworks, so you can call native Apple libraries from .NET apps — without writing any interop code by hand. See [Home](Home) for the full overview.
+
+### Are there pre-built packages I can just install?
+
+Yes. The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo provides ready-to-use NuGet packages for popular libraries — Nuke, Lottie, BlinkID, Stripe, and more. Install with `dotnet add package SwiftBindings.Nuke` and start using them immediately. No generator, no xcframework, no Swift knowledge needed.
+
+If the library you need isn't there, follow the [Getting Started](Getting-Started) guide to generate your own binding.
+
+### Do I need to know Swift?
+
+No. You need a compiled `.xcframework` as input, but you don't need to write or understand Swift code. The generator handles everything. The output is a standard NuGet package that any .NET developer can consume.
+
+### Does this work with .NET MAUI?
+
+Yes. The generated NuGet packages are standard .NET libraries targeting Apple platforms (`net10.0-ios`, `net10.0-macos`, etc.). They work in any .NET app, including MAUI, and the consumer NuGet targets automatically bundle native frameworks into the app.
+
+### What platforms are supported?
+
+- **iOS** (device + simulator)
+- **macOS** (native)
+- **Mac Catalyst**
+- **tvOS** (device + simulator)
+
+The generator itself runs on macOS only (it requires Xcode tooling). The generated bindings target whichever Apple platform you choose.
+
+### Does this require .NET 10?
+
+Yes. Swift Bindings targets `net10.0-*` TFMs and requires the .NET 10 SDK with the appropriate platform workload installed.
+
+---
+
+## Frameworks
+
+### My library is an SPM package, not an xcframework. What do I do?
+
+Build it into an xcframework first. The easiest way is [spm-to-xcframework](https://github.com/justinwojo/spm-to-xcframework), which handles the entire process automatically. See [Building an xcframework from SPM](Getting-Started#building-an-xcframework-from-spm) for details.
+
+### My library is a static library (`.a` archive). Is that supported?
+
+No. Only **dynamic** xcframeworks are supported. If you control the build, rebuild as a dynamic library (`MACH_O_TYPE=mh_dylib`). If it's a vendor SDK, ask the vendor for a dynamic build. See [Troubleshooting](Troubleshooting#static-xcframework-detected) for alternatives.
+
+### The generator produces empty output / crashes. What's wrong?
+
+The most common cause is the xcframework wasn't built with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. This flag enables library evolution mode, which produces the `.swiftinterface` metadata the generator needs. See [Troubleshooting](Troubleshooting#generator-crash-or-emptyincomplete-output).
+
+### Can I bind Objective-C frameworks too?
+
+Yes — the generator auto-detects ObjC frameworks and produces standard `ApiDefinition.cs` + `StructsAndEnums.cs` binding definitions. No flags needed. See [Supported Features: Objective-C Frameworks](Supported-Features#objective-c-frameworks).
+
+---
+
+## Runtime
+
+### Will my app crash on iOS Simulator?
+
+Most APIs work fine on Simulator. ~67% of P/Invokes use `@_cdecl` wrappers (primarily because .NET's `CallConvSwift` only supports blittable types — any method with `String`, `Optional`, or class parameters needs a wrapper). The remaining ~29% use direct `CallConvSwift`, which works on both runtimes. A very small number of methods that can't receive wrappers (method-level generics) are annotated with `SB0001` warnings. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture).
+
+### Should I use NativeAOT?
+
+For production device builds, yes. NativeAOT eliminates the Mono-specific JIT limitations, produces compact binaries (~2 MB for a test app), and is the recommended deployment target. Note that NativeAOT has its own known issue with custom float-field structs, which the generator handles automatically. See [NativeAOT Deployment](NativeAOT-Deployment).
+
+### Do I need to manage memory manually?
+
+Use `using` declarations or call `Dispose()` on `ISwiftObject` instances. The `SB1001` analyzer warns on undisposed locals. GC finalization reclaims managed memory but does **not** run Swift deinitializers. See [Ownership](Ownership).
+
+---
+
+## Binding Quality
+
+### How much of a library's API gets bound?
+
+Typically 88–99% of members. The `binding-report.json` in the output directory documents exactly what was bound and what was skipped (with reasons). See [Understanding the Binding Report](Getting-Started#understanding-the-binding-report).
+
+### What about SwiftUI views?
+
+SwiftUI Views are automatically bridged — the generator wraps them in `UIHostingController` and exposes them as `UIViewController` instances you can embed in UIKit or MAUI layouts. You can configure and update view state from C#, but you don't compose SwiftUI view hierarchies from C#. See [SwiftUI Interop](SwiftUI-Interop).
+
+---
+
+## Next Steps
+
+- **[Getting Started](Getting-Started)** — Install and create your first binding
+- **[Troubleshooting](Troubleshooting)** — Solutions for specific errors

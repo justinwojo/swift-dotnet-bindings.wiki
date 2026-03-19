@@ -1,6 +1,6 @@
 # Known Limitations
 
-This is preview-quality software. The generator has been validated against 46 real-world libraries (88 framework targets — 53 Swift, 34 Objective-C, 1 mixed) and achieves 88–99% member coverage. The sections below document what doesn't work yet and why.
+This is preview-quality software. The generator has been validated against 46 real-world libraries (90 framework targets — 56 Swift, 34 Objective-C) and achieves 88–99% member coverage. NativeAOT device testing across 15 libraries shows 373/390 tests passing (14/15 libraries fully passing, 0 crashes). The sections below document what doesn't work yet and why.
 
 ## Platform Requirements
 
@@ -17,31 +17,68 @@ The xcframework you're binding must be built with **`BUILD_LIBRARY_FOR_DISTRIBUT
 
 If your library wasn't built this way, the generator will either produce no types or crash with an empty module name. This is the most common cause of "my library generates 0 types." If you control the library, rebuild it with this flag. If you're consuming a pre-built xcframework, check with the library author.
 
-## Architecture: @_cdecl Wrapper-First ABI
+## Calling Convention Architecture
 
-The generator uses `@_cdecl` Swift wrapper functions as the primary ABI boundary between C# and Swift. These wrappers use `CallingConvention.Cdecl` (C calling convention), avoiding `CallConvSwift` which has known issues on the Mono JIT runtime.
+.NET's `CallConvSwift` handles Swift-specific register placement — routing `self` to x20, errors to x21, and indirect results to x8 on ARM64 — plus struct lowering (decomposing value types into register-sized primitives). However, `CallConvSwift` only supports **blittable types** (pure value types without GC pointers). Any method signature that includes `String`, `Optional<T>`, `Array<T>`, class instances, or other managed types is rejected by the .NET runtime's marshalling layer.
 
-**Current coverage**: 78.5% of P/Invokes (13,759 of 17,525) use @_cdecl wrappers. The remaining ~21.5% use direct `CallConvSwift` and receive `[Obsolete(DiagnosticId = "SB0001")]` annotations warning consumers.
+The generator works around this with **`@_cdecl` Swift wrapper functions** that present a simple C-compatible signature to .NET, then internally call the real Swift function using the full Swift ABI. Across 51 third-party library bindings (Nuke, Alamofire, Stripe, Lottie, BlinkID, Kingfisher, and others), the average ratio is:
 
-### Mono JIT Runtime Bug
+- **~67% use `@_cdecl` wrappers** (`CallConvCdecl`) — routed through a Swift wrapper function
+- **~29% use direct `CallConvSwift`** — calling the Swift symbol directly from C#
+- **~4% other** (helper functions, runtime utilities)
 
-.NET on iOS Simulator uses the Mono runtime, which has a known JIT compiler defect (`jit-info.c:918`). This causes process-fatal crashes when certain `CallConvSwift` P/Invoke frames are unwound. The @_cdecl wrapper architecture avoids this for 78.5% of P/Invokes by routing through C calling convention instead.
+Individual libraries range from ~33% Cdecl (simple value-type APIs like DeviceKit) to 100% Cdecl (class-heavy SDKs like Stripe), depending on how heavily the API surface uses non-blittable types.
 
-**macOS native builds** use CoreCLR (not Mono), where `CallConvSwift` works correctly. **Production device builds using NativeAOT** (`dotnet publish -r ios-arm64`) use RyuJIT AOT, also unaffected. The `SB0001` warnings are auto-suppressed in NativeAOT builds via `SwiftBindingsInteropMode`.
+### Why @_cdecl wrappers are needed
 
-### Remaining CallConvSwift Categories
+The reasons fall into three categories, ordered by impact:
 
-These categories cannot currently receive @_cdecl wrappers:
+**1. Non-blittable type marshalling** (~50% of all wrappers)
 
-| Category | Count | Why |
-|----------|-------|-----|
-| Method-level generics | ~968 | ABI spec not available |
-| Frozen struct params | ~200 | Swift compiler restriction |
-| Optional\<existential\> | ~199 | Needs protocol proxy conversion |
-| Combined blockers | ~500 | Multiple unsupported patterns |
-| Other (operators, etc.) | ~460 | Diminishing returns |
+.NET's `CallConvSwift` requires all P/Invoke parameters and returns to be blittable. The runtime hard-rejects `SafeHandle`, managed strings, and any type with GC pointers. Since almost every real-world Swift API touches `String`, `Optional<T>`, `Array<T>`, or class instances somewhere in its signature, this is the single largest driver of @_cdecl usage.
 
-Methods in these categories fall back to direct `CallConvSwift` P/Invoke. They work correctly on NativeAOT but may crash on Mono.
+| Non-blittable pattern | Example |
+|---|---|
+| String parameters/returns | `func name() -> String` |
+| Optional parameters/returns | `func find(_ id: Int) -> User?` |
+| Array/Dictionary/Set | `func items() -> [Item]` |
+| Class instances (SafeHandle) | `func create() -> MyClass` |
+| Non-frozen structs (opaque payload) | Instance methods on library-evolution structs |
+| ValueTuple (StructLayout.Auto) | `func pair() -> (Int, String)` |
+
+**2. Swift ABI patterns inexpressible in C# P/Invoke** (~15% of all wrappers)
+
+These patterns would need @_cdecl wrappers regardless of non-blittable type support — C# P/Invoke fundamentally cannot express them:
+
+| Pattern | Why C# P/Invoke can't handle it |
+|---|---|
+| Non-final class methods (Tj dispatch thunks) | Swift uses vtable indirection — C# can't express vtable dispatch through P/Invoke |
+| Static class methods | Swift passes a hidden `@thick Self.Type` metatype parameter that doesn't appear in the function signature |
+| Closure parameters | Swift closures are a (function pointer + context) pair with capture semantics — no P/Invoke mechanism to bridge C# delegates to this |
+
+**3. .NET runtime bugs** (~5% of all wrappers)
+
+A small number of wrappers work around specific bugs in the Mono and NativeAOT runtimes:
+
+| Bug | Runtime | Detail |
+|---|---|---|
+| Custom struct float/double fields in wrong registers | NativeAOT | The struct lowering correctly identifies float fields, but the JIT places them in GPR instead of FPR. System types like `CGRect` are unaffected. |
+| Custom integer structs > 16 bytes | NativeAOT | SIGSEGV on multi-register integer structs (pointer vs register confusion) |
+| Returned thick closures | Mono | 16-byte struct return ABI mismatch crashes `delegate* unmanaged[Swift]` with `SwiftSelf` |
+| Protocol metatype dispatch | Mono | `unsafeBitCast` to `any Protocol.Type` inside generic wrappers triggers `jit-info.c:918` JIT assertion |
+
+### What can't be wrapped
+
+A small number of methods can't receive @_cdecl wrappers and fall back to direct `CallConvSwift` (annotated with `SB0001`):
+
+| Category | Why |
+|----------|-----|
+| Method-level generics | No parent type to extend with protocol-based dispatch |
+| Optional\<existential\> | Needs protocol proxy conversion in wrapper marshalling |
+
+### Path forward
+
+If .NET adds **non-blittable type support for `CallConvSwift`** — extending the marshalling pipeline to handle `SafeHandle`, managed strings, and GC-tracked types — the wrapper rate would drop from ~67% to ~20%. The remaining wrappers would be the ABI patterns that C# P/Invoke fundamentally can't express (vtable dispatch, hidden parameters, closure bridging) plus the small number of runtime bug workarounds.
 
 ## Unsupported Swift Patterns
 
@@ -51,23 +88,18 @@ These Swift language features cannot currently be represented in the generated b
 |---------|-----|------------|
 | **Protocols with Associated Types (PATs)** | Associated types create open-ended generic requirements that don't map to C# interfaces | Use concrete types directly instead of the protocol |
 | **Protocols with Self requirements** | `Self` in protocol signatures requires the conforming type to be known at compile time | Use the concrete conforming type |
-| **Typed throws (`throws(ErrorType)`)** | The error type resolution requires runtime metadata not yet available at generation time | Untyped `throws` methods work; typed throws methods are skipped |
-| **Actors (deep isolation)** | Actor isolation model doesn't map to .NET threading | Actor methods are callable but without isolation enforcement |
-| **`@MainActor` constraints** | Thread affinity doesn't map cleanly | Dispatch manually to the main thread |
+| **Typed throws (`throws(ErrorType)`)** | Synchronous typed throws works for most patterns; async typed throws wrappers may fail Swift compilation | Untyped `throws` and synchronous typed throws methods work; a small number of async typed throws methods are skipped |
+| **Custom actors (deep isolation)** | Custom actor isolation model doesn't map to .NET threading | Actor methods are callable but without isolation enforcement |
 | **Combine / `@Published`** | Reactive paradigm mismatch | Use async/await patterns instead |
 | **8+ element tuples** | C# `ValueTuple` nesting complexity | Restructure the API |
-| **`async throws` closures at runtime** | Binding generation works but runtime blocked by Mono JIT | Wait for upstream fix |
+| **`async throws` closures at runtime** | Binding generation works; a small number of async typed throws patterns fail wrapper compilation | Most async methods work; see async callback limitations in generator test suite |
 | **Deep SwiftUI state** | `@State`/`@Binding`/`@Environment` don't map to C# | Use the bridge for presentation only |
 
-## Non-Blittable Type Limitation
+## SafeHandle in Async P/Invoke (Mono Only)
 
-.NET's `CallConvSwift` requires all P/Invoke parameters to be blittable (directly memory-mappable). Types like `SwiftOptional<T>`, `SafeHandle`, and managed strings are not blittable.
+On the Mono runtime (iOS Simulator), `SafeHandle` references may not be preserved across async continuation boundaries — the GC can collect the handle while the Swift async operation is still in flight. This does **not** affect NativeAOT (device builds).
 
-The generator works around this with Swift wrapper functions and `IntPtr` + manual marshalling. This is transparent but means some APIs route through an extra layer.
-
-## SafeHandle in Async P/Invoke
-
-The .NET runtime doesn't preserve `SafeHandle` references across async continuations. The generator works around this with singleton detection and `IntPtr` conversion, but edge cases with certain class hierarchies may exist.
+The generator works around this with singleton detection and `IntPtr` + manual ARC retain/release for async instance methods. This is transparent to consumers.
 
 ## Generator Limitations
 
@@ -114,26 +146,15 @@ The generator achieves 88–99% member coverage across tested libraries. Beyond 
 
 The binding report (`binding-report.json`) in the output directory documents exactly which members were skipped and why. The generator summary also prints skip counts grouped by reason.
 
-## Swift Wrapper Escape Hatch
-
-For APIs that can't be directly bound (due to .NET runtime limitations or Swift complexity), the generator supports a Swift wrapper fallback:
-
-```
-Normal API:      C# → P/Invoke → Swift dylib
-Edge case API:   C# → P/Invoke → Swift wrapper → Swift dylib
-```
-
-The Swift compiler is the only entity guaranteed to understand the Swift ABI perfectly. When .NET's JIT or marshalling fails, delegating to Swift-side code is the architecturally correct approach.
-
----
-
 ## Dispose and Destroy Behavior
 
-### Finalization intentionally skips Swift destroy
+### Finalization behavior varies by type and runtime
 
-.NET's garbage collector does **not** call Swift deinitializers when collecting Swift object wrappers. This is by design — calling into Swift from a GC finalizer thread is unsafe and unpredictable. If you drop a Swift object without disposing it, managed memory is reclaimed but Swift-side cleanup (file handles, network connections, caches) won't run.
+Swift class instances (`SwiftClassHandle<T>`) call `swift_release` from the GC finalizer during normal garbage collection, which triggers the Swift deinitializer if the reference count drops to zero. During process exit, the release is skipped to avoid calling into a potentially torn-down Swift runtime.
 
-**Always use `using` declarations** or explicit `Dispose()` calls for `ISwiftObject` instances:
+Swift struct instances (`SwiftSafeHandle<T>`) are destroyed via the **Value Witness Table (VWT) Destroy** function pointer — a direct `CallConvSwift` call that works on both runtimes. On Mono, VWT Destroy is skipped on the finalizer thread; the managed buffer is still freed. Always use `using` or `Dispose()` for struct bindings to ensure deterministic cleanup.
+
+For deterministic cleanup regardless of runtime, **use `using` declarations** or explicit `Dispose()` calls:
 
 ```csharp
 using var pipeline = ImagePipeline.Shared;
@@ -141,12 +162,6 @@ using var pipeline = ImagePipeline.Shared;
 ```
 
 The `SB1001` analyzer warns on undisposed `ISwiftObject` locals. Follow its guidance.
-
-### Generic types fall back to VWT destroy
-
-Generic containing types (e.g., `SwiftArray<T>`, custom generic wrappers) skip `@_cdecl` destroy wrappers because .NET's `DllImport` attribute cannot appear in generic types (CS7042). These types instead fall back to `ValueWitnessTable→Destroy` via indirect function pointer call through `SwiftSafeHandle<T>`.
-
-This is accepted technical debt — the VWT destroy path works correctly but bypasses the @_cdecl wrapper layer. It affects a small number of types and has no known runtime issues.
 
 See [Ownership](Ownership) for the full set of boundary ownership rules.
 

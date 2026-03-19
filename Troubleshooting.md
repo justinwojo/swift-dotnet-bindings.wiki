@@ -42,8 +42,9 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | `SWIFTBIND021` | Dependency version placeholder | A framework dependency has a placeholder version. Set `<PackageVersion>` manually or verify the dependency xcframework's Info.plist |
 | `SWIFTBIND030` | Packing without `SwiftWrapperArchitectures=all` | Set `<SwiftWrapperArchitectures>all</SwiftWrapperArchitectures>` before running `dotnet pack` |
 | `SWIFTBIND031` | Wrapper xcframework missing device or simulator slice | Rebuild with `SwiftWrapperArchitectures=all` to compile both slices |
+| `SWIFTBIND035` | Cannot resolve platform version for NuGet pack | Verify the xcframework's `Info.plist` contains version info, or set `<PackageVersion>` manually |
 | `SWIFTBIND040` | `SwiftFrameworkDependency` missing metadata | Add `PackageId` and `PackageVersion` metadata to each `<SwiftFrameworkDependency>` item for correct NuGet dependency propagation |
-| `SWIFTBIND050` | Swift wrapper compilation failed | Check for missing dependency frameworks (use `--framework-dependency` or `<SwiftFrameworkDependency>`). C# bindings remain valid — wrapper-dependent methods will throw `DllNotFoundException` at runtime. |
+| `SWIFTBIND050` | Swift wrapper compilation failed | Check for missing dependency frameworks. Use `<ProjectReference>` (auto-resolved), `<SwiftFrameworkDependency>`, or `--framework-dependency`. C# bindings remain valid — wrapper-dependent methods will throw `DllNotFoundException` at runtime. |
 | `SWIFTBIND051` | Wrapper compilation required but failed | The wrapper xcframework failed to compile and `SwiftWrapperRequired` is `true` (default). Constructor, destroy, and async wrappers will be unavailable at runtime. Fix the wrapper compilation error (see SWIFTBIND050), or set `<SwiftWrapperRequired>false</SwiftWrapperRequired>` to downgrade to a warning. |
 | `SWIFTBIND060` | Dependency detected but xcframework not found | Use `--framework-dependency` (CLI) or `<SwiftFrameworkDependency>` (SDK) to provide the dependency xcframework. |
 | `SWIFTBIND070` | Module database not found | Check path in `--module-database` or `ModuleDatabasePath` metadata. |
@@ -112,6 +113,24 @@ The library imports another Swift framework that isn't available during wrapper 
 error: no such module 'DependencyFramework'
 ```
 
+**Fix (MSBuild SDK with `<ProjectReference>`):** If both libraries are binding projects in the same solution, use `<ProjectReference>`. The SDK automatically resolves dependency xcframework search paths during wrapper compilation — no manual configuration needed.
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="../DependencyA.Swift.iOS/DependencyA.Swift.iOS.csproj" />
+</ItemGroup>
+```
+
+**Fix (MSBuild SDK with `<SwiftFrameworkDependency>`):** For dependencies that aren't sibling projects (e.g., pre-built xcframeworks):
+
+```xml
+<ItemGroup>
+  <SwiftFrameworkDependency Include="../DependencyA.xcframework"
+                            PackageId="DependencyA.Swift.iOS"
+                            PackageVersion="1.0.0" />
+</ItemGroup>
+```
+
 **Fix (CLI mode):** Add `--framework-dependency` for each dependency:
 
 ```bash
@@ -120,16 +139,6 @@ dotnet run --project src/Swift.Bindings/src -- \
   --framework-dependency ../DependencyA.xcframework \
   --framework-dependency ../DependencyB.xcframework \
   -o output/
-```
-
-**Fix (MSBuild SDK):** Add `<SwiftFrameworkDependency>` items:
-
-```xml
-<ItemGroup>
-  <SwiftFrameworkDependency Include="../DependencyA.xcframework"
-                            PackageId="DependencyA.Swift.iOS"
-                            PackageVersion="1.0.0" />
-</ItemGroup>
 ```
 
 ### Internal types referenced in Swift wrapper
@@ -198,14 +207,13 @@ Swift allows method overloading that C# doesn't (e.g., methods differing only in
 * Assertion at jit-info.c:918, condition '!ji->async' not met
 ```
 
-This is a known Mono runtime defect. The JIT incorrectly marks `CallConvSwift` P/Invoke frames as async. **This kills the process — no managed exception handler can catch it.**
+This is a Mono JIT defect that affects two specific `CallConvSwift` patterns: returned thick closures and protocol metatype dispatch inside generic wrappers. **This kills the process — no managed exception handler can catch it.**
 
-The generator includes four automatic workarounds (A through D) that route around this crash for most APIs. These are transparent — you don't need to do anything.
+The generator handles this automatically — ~67% of P/Invokes already use `@_cdecl` wrappers (primarily because .NET's `CallConvSwift` only supports blittable types), which inherently avoids this Mono issue. The remaining ~29% use direct `CallConvSwift` for methods with purely blittable signatures, which work correctly on Mono. The small number of methods that can't receive wrappers (method-level generics) are annotated with `[Obsolete(DiagnosticId = "SB0001")]` warnings.
 
-**Still affected:**
-- Explicit `Dispose()` on structs with String/reference-type fields
-- Closures with non-primitive arguments (String, class, struct args)
-- These are tracked and will be resolved when the upstream Mono fix lands
+Two additional runtime-level workarounds in `libSwiftBindingsRuntime.dylib` handle critical paths:
+- **SwiftString operations** — `ToString()`, `Length`, and constructor routed through `@_cdecl` wrappers
+- **Existential metadata** — `swift_getExistentialTypeMetadata` routed through `@_cdecl` wrapper
 
 ### `SwiftRuntimeException: libSwiftBindingsRuntime.dylib not found`
 
@@ -295,8 +303,9 @@ Generated bindings use custom diagnostic IDs (via `[Obsolete]` attributes) to fl
 | `SB0002` | **Missing symbol** — P/Invoke entry point not found in the library. Will throw `EntryPointNotFoundException`. | The Swift symbol wasn't exported. May need `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. |
 | `SB0003` | **Non-dispatchable protocol member** — can't dispatch through the witness table. Throws `NotSupportedException` on Swift-backed existentials. | Concrete type calls work fine. Only affects existential dispatch. |
 | `SB0004` | **Empty protocol interface** — all members were skipped. Interface exists for type identity only. | Check `binding-report.json` for skip reasons. |
+| `SB1001` | **Undisposed ISwiftObject** — a local `ISwiftObject` variable is not disposed via `using` or explicit `Dispose()`. Roslyn analyzer warning. | Add a `using` declaration or call `Dispose()` when done. See [Ownership](Ownership). |
 
-These IDs are scoped to Swift binding packages — suppressing them doesn't affect other `[Obsolete]` warnings.
+`SB0001`–`SB0004` are emitted as `[Obsolete]` attributes in generated code. `SB1001` is a Roslyn analyzer shipped with the runtime package. All IDs are scoped to Swift binding packages — suppressing them doesn't affect other warnings.
 
 ---
 

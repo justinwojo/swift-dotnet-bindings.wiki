@@ -48,13 +48,29 @@ The generator covers the full breadth of Swift's type system:
 
 ## Validated Against Real Libraries
 
-The compile gate passes for all 88 targets across 46 libraries (53 Swift, 34 ObjC, 1 mixed) — including Alamofire, Nuke, Kingfisher, Lottie, CryptoSwift, all Stripe frameworks, GRDB, RxSwift, BlinkID, Realm (ObjC), Stripe3DS2 (ObjC), the full Firebase/Google SDK family (28 ObjC targets), SDWebImage, CocoaLumberjack, and more. See [Supported Features](Supported-Features) for details.
+The compile gate passes for all 90 targets across 46 libraries (56 Swift, 34 ObjC) — including Alamofire, Nuke, Kingfisher, Lottie, CryptoSwift, all Stripe frameworks, GRDB, RxSwift, BlinkID, Realm (ObjC), Stripe3DS2 (ObjC), the full Firebase/Google SDK family (28 ObjC targets), SDWebImage, CocoaLumberjack, and more. See [Supported Features](Supported-Features) for details.
 
 This project is a fork of Microsoft's [`dotnet/runtimelab` (feature/swift-bindings branch)](https://github.com/dotnet/runtimelab/tree/feature/swift-bindings), substantially extended with protocols, generics, closures, async, SwiftUI bridging, and more. See [Architecture](Architecture) for the full history.
 
 ## Next Steps
 
-- **[Getting Started](Getting-Started)** — Set up your first binding
+- **[Getting Started](Getting-Started)** — Install the tools and create your first binding in 5 minutes
 - **[Supported Features](Supported-Features)** — What Swift features are covered
 - **[How Bindings Map](How-Bindings-Map)** — Side-by-side Swift → C# examples
 - **[Architecture](Architecture)** — How the generator works under the hood
+
+## Pre-Built Packages
+
+If you just want to use a popular Swift library from .NET without generating bindings yourself, check the [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo. It provides ready-to-use NuGet packages for Nuke, Lottie, BlinkID, Stripe, and more — all validated end-to-end on iOS Simulator.
+
+```bash
+dotnet add package SwiftBindings.Nuke
+dotnet add package SwiftBindings.Lottie
+dotnet add package SwiftBindings.BlinkID
+```
+
+## Community
+
+- **[Report an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues)** — Bug reports, feature requests, and questions
+- **[swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages)** — Pre-built NuGet packages, samples, and test apps
+- **[spm-to-xcframework](https://github.com/justinwojo/spm-to-xcframework)** — Companion tool to build xcframeworks from SPM packages

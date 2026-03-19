@@ -21,10 +21,15 @@ The generator accepts these options:
 | `--bridge-hints <path>` | Path to [bridge hints JSON](SwiftUI-Interop#bridge-hints) for SwiftUI views. |
 | `--namespace-pattern <pattern>` | C# namespace pattern. Supports `{Module}` and `{Framework}`. Default: `{Module}` |
 | `--sdk-mode` | Skip `.csproj` emission (used when the MSBuild SDK is the project system). |
-| `--package-id <id>` | NuGet package ID override. Default: `{Module}.Swift.{Platform}` (e.g., `.Swift.iOS`, `.Swift.macOS`, `.Swift.tvOS`, `.Swift.MacCatalyst` depending on `--platform`) |
+| `--package-id <id>` | NuGet package ID override. Default: `{Module}.Swift.{Platform}` where `{Platform}` is `iOS`, `macOS`, `tvOS`, or `MacCatalyst` based on `--platform`. |
 | `--wrapper-architectures <scope>` | `simulator` (default), `device`, or `all` (both slices). |
 | `--framework-dependency <path>` | Dependency xcframework path. Repeatable. Adds `-F` search paths for wrapper compilation and `PackageReference` in emitted `.csproj`. Requires `--xcframework`. |
 | `--module-database <path>` | Load a dependency module database XML for cross-module type resolution. Repeatable. Generated alongside bindings as `{Module}Database.xml`. |
+| `--no-auto-detect` | Disable automatic dependency detection from binary linkage analysis. |
+| `--skip-wrapper-compilation` | Generate C# bindings and Swift wrapper source but skip wrapper compilation. Used by the SDK to defer compilation until after dependencies are built. |
+| `--compile-wrapper-only` | Compile existing `.swift` wrapper files without parsing or C# generation. Requires `--xcframework` and `-o`. Used by the SDK for deferred wrapper compilation. |
+| `--objc` | Force the ObjC binding pipeline (auto-detected if not specified). |
+| `--config <path>` | Path to a `.swiftbindings.json` config file. Default: `.swiftbindings.json` in the current directory. |
 | `-v, --verbose <level>` | `0` = silent, `1` = normal (default), `2` = debug |
 
 ## MSBuild SDK Properties
@@ -35,8 +40,13 @@ When using the `SwiftBindings.Sdk`, these MSBuild properties are available in yo
 |----------|---------|-------------|
 | `SwiftPlatformTarget` | `simulator` (iOS/tvOS), empty (macOS/Catalyst) | Platform slice for generation. Auto-detected from TFM. |
 | `SwiftWrapperArchitectures` | `all` | Wrapper compilation scope: `simulator`, `device`, or `all` |
+| `SwiftWrapperRequired` | `true` | Fail build if Swift wrapper compilation fails. Set to `false` to downgrade to a warning for libraries with known internal type issues. |
 | `SwiftRuntimeVersion` | *(matches SDK version)* | Version of `SwiftBindings.Runtime` package |
 | `SwiftGenerateDocComments` | `true` | Auto-extract symbol graph for C# XML doc comments |
+| `SwiftGeneratorVerbosity` | `1` | Generator log level (`0` = silent, `1` = normal, `2` = debug) |
+| `SwiftAutoDetectDependencies` | `true` | Auto-detect framework dependencies from binary linkage |
+| `SwiftFrameworkType` | *(auto-detected)* | Force `ObjC` to use the ObjC pipeline regardless of auto-detection |
+| `DisableImplicitSwiftRuntimeReference` | `false` | Skip the implicit `SwiftBindings.Runtime` PackageReference |
 
 ### SwiftFramework Item Metadata
 

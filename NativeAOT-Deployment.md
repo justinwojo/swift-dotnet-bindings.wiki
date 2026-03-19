@@ -1,16 +1,18 @@
 # NativeAOT Deployment Guide
 
-This guide covers deploying .NET applications that use Swift bindings with NativeAOT compilation. NativeAOT produces ahead-of-time compiled native code, eliminating the Mono JIT runtime — which resolves several Swift interop limitations.
+This guide covers deploying .NET applications that use Swift bindings with NativeAOT compilation.
 
 ## Why NativeAOT?
 
-The Mono JIT runtime has three known issues with Swift interop:
+NativeAOT produces ahead-of-time compiled native code, providing the best runtime experience for Swift interop:
 
-1. **JIT assertion crash** — `CallConvSwift` P/Invoke frames trigger a fatal `jit-info.c:918` assertion in Mono's stack walker
-2. **Non-blittable type rejection** — Complex types like `SwiftOptional<T>` are rejected by the JIT's `CallConvSwift` validation
-3. **SafeHandle lifetime in async** — The GC can collect SafeHandles during async suspension points
+1. **Full `CallConvSwift` support** — NativeAOT's RyuJIT AOT compiler handles the Swift calling convention correctly for the vast majority of patterns
+2. **No JIT limitations** — Mono's JIT has a small number of `CallConvSwift` issues (returned thick closures, protocol metatype dispatch) that don't affect NativeAOT
+3. **Compact binaries** — NativeAOT produces small native binaries (~2 MB for a test app)
 
-NativeAOT bypasses all three Mono issues. The same generated bindings work on both runtimes — the @_cdecl wrapper architecture is harmless overhead on NativeAOT (it avoids Mono JIT bugs but adds a small indirection layer).
+The same generated bindings work on both runtimes. The @_cdecl wrapper architecture (~67% of P/Invokes across real-world libraries) exists primarily because .NET's `CallConvSwift` only supports blittable types — not because of NativeAOT-specific issues.
+
+> **Note:** NativeAOT has one known calling convention issue: custom C# structs with `float`/`double` fields have values placed in GPR instead of FPR on ARM64. System types like `CGRect` are unaffected. The generator automatically detects float-field structs and routes them through `@_cdecl` wrappers, so this is transparent to consumers.
 
 ## Quick Start
 
@@ -107,26 +109,26 @@ The generator uses custom diagnostic IDs instead of generic `CS0618`/`CS0619`:
 | `SB0002` | **Missing symbol** — P/Invoke entry point not exported by the library. Will throw `EntryPointNotFoundException` at runtime on any runtime. | No — always relevant |
 | `SB0003` | **Non-dispatchable protocol member** — can't dispatch through the witness table (e.g., mutating, async, or unsupported return type). Throws `NotSupportedException` on Swift-backed existentials. Concrete type calls work. | No — always relevant |
 | `SB0004` | **Empty protocol interface** — all members were skipped during binding generation. The interface exists for type identity but has no callable API surface. | No — always relevant |
+| `SB1001` | **Undisposed ISwiftObject** — Roslyn analyzer warning when a local `ISwiftObject` variable isn't disposed via `using` or `Dispose()`. | No — always relevant |
 
 ### Why Custom Diagnostic IDs?
 
-Custom IDs (`SB0001`–`SB0004`) are scoped to Swift binding packages. Suppressing `SB0001` does not affect `[Obsolete]` warnings from other packages — unlike suppressing `CS0618` globally, which would hide unrelated deprecation warnings.
+Custom IDs (`SB0001`–`SB0004`) are emitted as `[Obsolete]` attributes in generated code. `SB1001` is a Roslyn analyzer shipped with the runtime package. All IDs are scoped to Swift binding packages — suppressing `SB0001` does not affect `[Obsolete]` warnings from other packages, unlike suppressing `CS0618` globally which would hide unrelated deprecation warnings.
 
 ## Dual-Runtime Compatibility
 
-The same generated bindings work on both Mono and NativeAOT without code changes. 78.5% of P/Invokes use @_cdecl wrappers (C calling convention), which work identically on both runtimes. The remaining ~21.5% use direct `CallConvSwift`:
+The same generated bindings work on both Mono and NativeAOT without code changes. ~67% of P/Invokes use @_cdecl wrappers — primarily because .NET's `CallConvSwift` only supports blittable types, so any method with `String`, `Optional`, `Array`, or class parameters needs a wrapper. The remaining ~29% use direct `CallConvSwift`, which works correctly on both runtimes:
 
 ```
-┌─────────────────────────┐     ┌─────────────────────────┐
-│   Simulator (Mono JIT)  │     │   Device (NativeAOT)    │
-├─────────────────────────┤     ├─────────────────────────┤
-│ @_cdecl wrappers: WORK  │     │ @_cdecl wrappers: WORK  │
-│ CallConvSwift: MAY CRASH│     │ CallConvSwift: WORKS    │
-│ (Mono JIT assertion bug)│     │ (RyuJIT AOT, correct)   │
-└─────────────────────────┘     └─────────────────────────┘
+┌───────────────────────────────┐     ┌───────────────────────────────┐
+│   Simulator (Mono JIT)        │     │   Device (NativeAOT)          │
+├───────────────────────────────┤     ├───────────────────────────────┤
+│ @_cdecl wrappers: WORK        │     │ @_cdecl wrappers: WORK        │
+│ Direct CallConvSwift: WORK    │     │ Direct CallConvSwift: WORK    │
+└───────────────────────────────┘     └───────────────────────────────┘
 ```
 
-The @_cdecl wrapper architecture was designed to avoid the Mono JIT `jit-info.c:918` assertion crash. On NativeAOT, the wrappers add a small amount of indirection but don't affect correctness. Methods that couldn't receive wrappers (method-level generics, frozen struct params, etc.) are annotated with `[Obsolete(DiagnosticId = "SB0001")]` — auto-suppressed in NativeAOT builds via `SwiftBindingsInteropMode`.
+Methods that couldn't receive wrappers (method-level generics) are annotated with `[Obsolete(DiagnosticId = "SB0001")]` — auto-suppressed in NativeAOT builds via `SwiftBindingsInteropMode`.
 
 ## Device Publish Workflow
 
@@ -152,7 +154,7 @@ The @_cdecl wrapper architecture was designed to avoid the Mono JIT `jit-info.c:
 # Publish NativeAOT for device
 dotnet publish -c Release
 
-# Install on device (requires Xcode 16+)
+# Install on device
 xcrun devicectl device install app \
   --device "Your Device Name" \
   bin/Release/net10.0-ios/ios-arm64/publish/YourApp.app
@@ -178,7 +180,7 @@ This means:
 - **Development/debugging** → Simulator (Mono) — fast iteration, no code signing
 - **Release/production** → Device (NativeAOT) — full API access, no JIT limitations
 
-> **macOS note:** macOS native builds do not use the Mono JIT, so the @_cdecl wrappers are unnecessary overhead but harmless. NativeAOT is available for macOS but not required for correct operation.
+> **macOS note:** macOS native builds use CoreCLR, which handles `CallConvSwift` correctly. The @_cdecl wrappers still provide value for patterns broken on any runtime (non-blittable types, custom float-field structs). NativeAOT is available for macOS but not required for correct operation.
 
 ### DllImportResolver Conflict
 

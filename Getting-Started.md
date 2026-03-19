@@ -1,5 +1,7 @@
 # Getting Started
 
+> **Looking for a pre-built package?** If you want to use a popular Swift library (Nuke, Lottie, BlinkID, Stripe) without generating bindings, check [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) — just `dotnet add package SwiftBindings.Nuke` and go. This guide is for binding your own libraries.
+
 ## Prerequisites
 
 - **macOS** with **[Xcode 26](https://developer.apple.com/xcode/)** or later installed (required for Apple platform tooling)
@@ -104,12 +106,25 @@ Produces a NuGet package (e.g., `MyLibrary.Swift.iOS.1.0.0.nupkg`) that any .NET
 
 ```csharp
 using MyLibrary;
+using Swift.Runtime;
 
-// Use your Swift library from C#
+// Simple usage — Swift classes work like any .NET class
 var result = MyClass.DoSomething();
+
+// Batch operations — use SwiftDisposeScope for efficient cleanup
+using (new SwiftDisposeScope())
+{
+    foreach (var item in items)
+    {
+        var processed = MyClass.Process(item);
+        // All objects disposed automatically at scope exit
+    }
+}
 ```
 
 The consumer doesn't need the Swift Bindings SDK, the generator, or any Swift knowledge. They just reference the NuGet package. It includes MSBuild targets that automatically bundle the native frameworks into the app and configure diagnostic suppression — no manual `NativeReference` items needed.
+
+> **Ownership tip:** Swift class instances have GC-safe finalizers — no explicit disposal needed for typical usage. For batch operations or struct bindings, use `SwiftDisposeScope` or `using`. See [Ownership](Ownership) for details.
 
 > **Multi-platform note:** Each binding package targets a single platform (iOS, macOS, etc.). If you need to support multiple platforms from the same library, create one binding project per platform — e.g., `MyLibrary.Swift.iOS` and `MyLibrary.Swift.macOS`. The xcframework must contain slices for each target platform.
 
@@ -117,7 +132,21 @@ The consumer doesn't need the Swift Bindings SDK, the generator, or any Swift kn
 
 ## Framework Dependencies
 
-If your Swift library imports another Swift framework, you need to tell the SDK about it so the Swift wrapper can compile and the NuGet package declares the dependency:
+If your Swift library imports another Swift framework, you need to provide the dependency so the Swift wrapper can compile.
+
+### Option 1: `<ProjectReference>` (multi-project solutions)
+
+For multi-product vendors like Stripe where you're binding several frameworks in the same solution, use standard `<ProjectReference>`. The SDK automatically resolves dependency xcframework search paths during wrapper compilation:
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="../StripeCore.Swift.iOS/StripeCore.Swift.iOS.csproj" />
+</ItemGroup>
+```
+
+### Option 2: `<SwiftFrameworkDependency>` (external dependencies)
+
+For dependencies that are pre-built xcframeworks (not sibling projects):
 
 ```xml
 <ItemGroup>
@@ -172,6 +201,8 @@ dotnet run --project src/Swift.Bindings/src -- \
 | `binding-report.json` | Coverage report — what was bound and what was skipped |
 | `{Module}.Swift.{Platform}.csproj` + `.targets` | Ready-to-build project and NuGet consumer targets (xcframework mode) |
 | `binding-metadata.json` + `.props` | Extracted framework metadata |
+| `{Module}Database.xml` | Module type database for cross-module resolution |
+| `dependency-manifest.json` | Detected framework dependencies and resolution status |
 
 **ObjC frameworks** (auto-detected — no flags needed):
 
@@ -191,7 +222,27 @@ See [Customization](Customization) for the full set of CLI options.
 
 Many Swift libraries are distributed as Swift Package Manager packages (source code + `Package.swift`) rather than prebuilt xcframeworks. To bind one of these, you first need to build it into an xcframework.
 
-### Using Xcode
+### Using spm-to-xcframework (recommended)
+
+The [spm-to-xcframework](https://github.com/justinwojo/spm-to-xcframework) CLI tool automates the entire process — resolving dependencies, building for all target platforms, and producing a correctly configured xcframework with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`:
+
+```bash
+# Install
+git clone https://github.com/justinwojo/spm-to-xcframework.git
+cd spm-to-xcframework
+
+# Build from a Package.swift URL
+swift run spm-to-xcframework --url https://github.com/kean/Nuke --version 12.7.3
+
+# Build from a local Package.swift
+swift run spm-to-xcframework --path /path/to/package
+```
+
+The output xcframework is ready to use with Swift Bindings — no additional configuration needed.
+
+### Using Xcode manually
+
+If you prefer manual control:
 
 1. Open or create an Xcode project/workspace that depends on the SPM package
 2. Build for your target platform(s):
@@ -254,6 +305,9 @@ Skipped members include a reason and a recommended workaround:
 | `SwiftUIView` | SwiftUI View (handled by the bridge, not normal binding) |
 | `SwiftUIConstraint` | Generic View type parameter (can't be bound) |
 | `SynthesizedCodable` | Codable protocol members (`encode`/`init(from:)`) pruned for cleaner API |
+| `UnsupportedAsyncStream` | AsyncStream/AsyncSequence types can't be projected |
+| `UnderscorePrefixInternal` | Underscore-prefixed type/member treated as internal |
+| `ExtensionDefault` | Extension method providing a default implementation (pruned) |
 
 The report helps you understand coverage gaps and decide if manual Swift wrappers are needed for any skipped APIs.
 

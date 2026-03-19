@@ -27,7 +27,7 @@ public partial class ImagePipeline : ISwiftObject, IDisposable
 }
 ```
 
-Classes use `SafeHandle`-based ARC. `retain` on creation, `release` on `Dispose()` or GC finalization.
+Classes use `SafeHandle`-based ARC. `retain` on creation, `release` on `Dispose()`. Always use `using` declarations — see [Ownership](Ownership).
 
 ---
 

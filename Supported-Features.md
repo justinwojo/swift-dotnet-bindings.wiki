@@ -10,8 +10,8 @@
 | **Enums** | C# class | Associated values, raw representable, `init?(rawValue:)` as `FromRawValue()`. |
 | **Protocols** | C# interface + proxy class | Interface for calling Swift, proxy class for implementing from C#. |
 | **Generics** | Bound generics | `Array<Int>`, `Optional<String>`, generic classes/enums. Unbound type parameters in properties/methods/constructors. |
-| **Actors** | C# class | Detected via Actor conformance. Isolation enforcement not yet projected. |
-| **Existential containers** | `any Protocol` → interface | Protocol composition types supported. |
+| **Actors** | C# class | `@MainActor`-isolated members emitted as synchronous C# APIs (consumer manages thread affinity). Custom actors detected but isolation not enforced. |
+| **Existential containers** | `any Protocol` → interface | Protocol composition types supported. Concrete types can be boxed into existentials via `IExistentialBoxable`. |
 
 ## Members
 
@@ -24,7 +24,7 @@
 | **Operators** | C# operator overloads | Arithmetic (`+` `-` `*` `/` `%`), comparison (`==` `!=` `<` `>` `<=` `>=`), bitwise (`&` `^` `<<` `>>`), unary (`!` `~`). Automatic pair synthesis for `==`/`!=`, `<`/`>`, `<=`/`>=`. |
 | **Subscripts** | C# indexers (`this[key]`) | |
 | **Inout parameters** | `ref` parameters | |
-| **Closures** | `Action<T>` / `Func<T>` | `@escaping`, `@convention(c)`, async, and throwing closures. Primitive args via Cdecl expansion. |
+| **Closures** | `Action<T>` / `Func<T>` | `@escaping`, `@convention(c)`, async, and throwing closures. Primitive, frozen struct, and complex enum args via Cdecl expansion. |
 | **Tuples** | `ValueTuple` | 1–7 elements. Named elements preserved. |
 
 ## Type Conversions
@@ -99,9 +99,9 @@ obj.OnComplete((count, success) => {
 ```
 
 - **`@convention(c)` closures** — direct Cdecl mapping
-- **`@escaping` closures with primitive args** — Cdecl expansion (Mono JIT safe)
+- **`@escaping` closures with primitive, frozen struct, and complex enum args** — Cdecl expansion (Mono JIT safe)
 - **Async and throwing closures** — callback-based bridging
-- **Closures with String/class/struct args** — legacy CallConvSwift path
+- **Closures with String/class args** — legacy CallConvSwift path
 
 ## Enum Support
 
@@ -157,16 +157,19 @@ The generator auto-detects pure ObjC frameworks and runs the ObjC pipeline, emit
 
 ## Real-World Coverage
 
-The generator produces 0 errors across **46 production libraries** (88 framework targets — 53 Swift, 34 ObjC, 1 mixed) including Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, all Stripe frameworks, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the full Firebase/Google SDK family (28 ObjC targets), SDWebImage, CocoaLumberjack, MBProgressHUD, and more. All 88 targets compile successfully.
+The generator produces 0 errors across **46 production libraries** (90 framework targets — 56 Swift, 34 ObjC) including Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, all Stripe frameworks, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the full Firebase/Google SDK family (28 ObjC targets), SDWebImage, CocoaLumberjack, MBProgressHUD, and more. All 90 targets compile successfully.
 
-Four libraries have full test apps with runtime validation on iOS Simulator:
+Five libraries have dedicated iOS Simulator test apps with end-to-end runtime validation in the [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo:
 
-| Library | Runtime Tests |
-|---------|---------------|
-| **Nuke** (image loading) | 9 tests |
-| **BlinkID** (document scanning) | 6 tests |
-| **Lottie** (animation) | 9 tests |
-| **CryptoSwift** (cryptography) | 10 tests |
+| Library | Test Cases | What's Tested |
+|---------|-----------|---------------|
+| **Nuke** (image loading) | 137 | Pipeline, caching, async image loading, configuration |
+| **Lottie** (animation) | 166 | Animation playback, view bridging, modifiers, state |
+| **BlinkID** (document scanning) | 34 | Recognizer setup, settings, result handling |
+| **BlinkID UX** (scanning UI) | 21 | UX overlay, delegate callbacks, view integration |
+| **Stripe** (payments) | 16 | Payment intent, SDK configuration, API types |
+
+The generator also includes 694 runtime tests in its own test framework (647 passing, 47 skipped), exercising the full interop surface — classes, structs, enums, protocols, closures, async, tuples, generics, SwiftUI bridging, and ownership lifecycle.
 
 Skipped members are primarily exotic patterns: existential arguments in bound generics, Combine publishers, unsatisfied generic constraints, and compound assignment operators with no C# equivalent. The binding report (`binding-report.json`) documents exactly which members are skipped and why.
 
