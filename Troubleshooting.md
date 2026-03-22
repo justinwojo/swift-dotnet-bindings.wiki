@@ -367,5 +367,6 @@ The binding report alone often contains enough information to diagnose the root 
 
 ## Next Steps
 
+- **[Customization](Customization)** — MSBuild properties, item groups, and common scenarios
 - **[Known Limitations](Known-Limitations)** — Platform and runtime constraints
 - **[Getting Started](Getting-Started)** — Setup instructions

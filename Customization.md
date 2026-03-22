@@ -32,41 +32,126 @@ The generator accepts these options:
 | `--config <path>` | Path to a `.swiftbindings.json` config file. Default: `.swiftbindings.json` in the current directory. |
 | `-v, --verbose <level>` | `0` = silent, `1` = normal (default), `2` = debug |
 
+---
+
 ## MSBuild SDK Properties
 
-When using the `SwiftBindings.Sdk`, these MSBuild properties are available in your `.csproj`:
+When using the `SwiftBindings.Sdk`, these MSBuild properties can be set in your `.csproj` to control binding generation, wrapper compilation, and NuGet packaging.
+
+### Generation
 
 | Property | Default | Description |
 |----------|---------|-------------|
-| `SwiftPlatformTarget` | `simulator` (iOS/tvOS), empty (macOS/Catalyst) | Platform slice for generation. Auto-detected from TFM. |
-| `SwiftWrapperArchitectures` | `all` | Wrapper compilation scope: `simulator`, `device`, or `all` |
-| `SwiftWrapperRequired` | `true` | Fail build if Swift wrapper compilation fails. Set to `false` to downgrade to a warning for libraries with known internal type issues. |
-| `SwiftRuntimeVersion` | *(matches SDK version)* | Version of `SwiftBindings.Runtime` package |
-| `SwiftGenerateDocComments` | `true` | Auto-extract symbol graph for C# XML doc comments |
-| `SwiftGeneratorVerbosity` | `1` | Generator log level (`0` = silent, `1` = normal, `2` = debug) |
-| `SwiftAutoDetectDependencies` | `true` | Auto-detect framework dependencies from binary linkage |
-| `SwiftFrameworkType` | *(auto-detected)* | Force `ObjC` to use the ObjC pipeline regardless of auto-detection |
-| `DisableImplicitSwiftRuntimeReference` | `false` | Skip the implicit `SwiftBindings.Runtime` PackageReference |
+| `SwiftPlatformTarget` | `simulator` (iOS/tvOS), *(empty)* (macOS/Catalyst) | Platform slice used for binding generation. Auto-detected from the target framework — only override this if you need to generate against the device slice during development. macOS and Mac Catalyst have no simulator, so this property has no effect on those platforms. |
+| `SwiftGeneratorVerbosity` | `1` | Generator log level. `0` = silent, `1` = normal, `2` = debug. Set to `2` to diagnose binding issues. |
+| `SwiftGenerateDocComments` | `true` | Automatically extract symbol graph data from the framework's `.swiftmodule` and convert Swift documentation into C# XML doc comments (IntelliSense). Set to `false` to skip extraction and speed up generation slightly. |
+| `SwiftAutoDetectDependencies` | `true` | Automatically detect framework dependencies by analyzing binary linkage. When enabled, the SDK emits `SWIFTBIND060`/`SWIFTBIND080` diagnostics for missing dependencies and auto-injects `<ProjectReference>` items for sibling binding projects. Set to `false` to disable. |
+| `SwiftFrameworkType` | *(auto-detected)* | Force the binding pipeline type. Set to `ObjC` to use the Objective-C binding pipeline regardless of auto-detection. When set to `ObjC`, the SDK enables `IsBindingProject`, disables `AllowUnsafeBlocks`, and removes the implicit `SwiftBindings.Runtime` reference. Leave unset for automatic detection (recommended). |
 
-### SwiftFramework Item Metadata
+### Wrapper Compilation
 
-Each `<SwiftFramework>` item supports optional metadata:
+| Property | Default | Description |
+|----------|---------|-------------|
+| `SwiftWrapperArchitectures` | `all` | Which platform slices to compile the Swift wrapper for. `simulator` = simulator only (fastest builds), `device` = device only, `all` = both simulator and device. The SDK defaults to `all` so that `dotnet pack` always succeeds (the CLI defaults to `simulator`). Override to `simulator` during development for faster iteration — but remember to set back to `all` before packing. |
+| `SwiftWrapperRequired` | `true` | Whether a Swift wrapper compilation failure should be a build error (`true`) or a warning (`false`). Set to `false` for libraries with known internal type issues where wrapper compilation cannot succeed. When the wrapper fails, constructor, destroy, and async wrapper features are unavailable — affected methods throw `DllNotFoundException` at runtime, but direct P/Invoke bindings still work. |
+
+### NuGet Packaging
+
+| Property | Default | Description |
+|----------|---------|-------------|
+| `PackageId` | *(project name)* | NuGet package ID. The generator uses this for the consumer `.targets` file name. Follows standard MSBuild behavior. |
+| `PackageVersion` | *(auto-extracted from xcframework)* | NuGet package version. Auto-extracted from the xcframework's `Info.plist` `CFBundleShortVersionString`. Override if the xcframework uses a placeholder version (see `SWIFTBIND020`). |
+| `IsPackable` | `true` | Whether the project can produce a NuGet package. Set to `false` for local-only binding projects that don't need `dotnet pack`. |
+
+### Runtime
+
+| Property | Default | Description |
+|----------|---------|-------------|
+| `SwiftRuntimeVersion` | *(matches SDK version)* | Minimum version of the `SwiftBindings.Runtime` NuGet package to reference. Override to use a newer runtime version than the SDK was built against. |
+| `DisableImplicitSwiftRuntimeReference` | `false` | Skip the automatic `<PackageReference Include="SwiftBindings.Runtime">` that the SDK adds. Set to `true` only if you need to reference the runtime package manually (e.g., from a local build) or for ObjC-only bindings that don't need it. |
+
+### Platform (Auto-Detected)
+
+These properties are auto-detected from the `TargetFramework` and generally should not be overridden:
+
+| Property | Default | Description |
+|----------|---------|-------------|
+| `SupportedOSPlatformVersion` | *(auto-extracted from xcframework)* | Minimum OS version. Auto-set from the xcframework's `MinimumOSVersion` in `Info.plist`. Override if you need a different minimum version than the framework declares. |
+
+---
+
+## Item Groups
+
+### `SwiftFramework`
+
+Declares the xcframework to bind. **Auto-discovered** — the SDK finds `*.xcframework` directories in the project root automatically. Only declare explicitly if your xcframework is in a non-standard location or you need to set metadata.
+
+```xml
+<ItemGroup>
+  <SwiftFramework Include="path/to/MyLib.xcframework" />
+</ItemGroup>
+```
+
+> **Limit:** The SDK supports one xcframework per binding project. Use separate projects for multiple frameworks.
+
+#### SwiftFramework Metadata
+
+| Metadata | Default | Description |
+|----------|---------|-------------|
+| `NamespacePattern` | `{Module}` | C# namespace pattern. Supports `{Module}` (Swift module name) and `{Framework}` (framework name) placeholders. Example: `MyCompany.{Module}` produces `MyCompany.Nuke`. |
+| `SymbolGraph` | *(auto-extracted)* | Path to a pre-extracted symbol graph directory. Overrides automatic symbol graph extraction for doc comments. |
+| `BridgeHints` | *(none)* | Path to a [bridge hints JSON](SwiftUI-Interop#bridge-hints) file for SwiftUI view customization. |
+| `SwiftInterface` | *(auto-resolved)* | Path to a `.swiftinterface` file. Used to detect `@inlinable internal` members that should be excluded from bindings. |
 
 ```xml
 <SwiftFramework Include="MyLib.xcframework">
-  <!-- Custom C# namespace (default: {Module}) -->
   <NamespacePattern>MyCompany.MyLib</NamespacePattern>
-
-  <!-- Symbol graph for C# XML doc comments -->
   <SymbolGraph>MyLib.symbols.json</SymbolGraph>
-
-  <!-- Bridge hints for SwiftUI views -->
   <BridgeHints>bridge-hints.json</BridgeHints>
-
-  <!-- Swiftinterface for @inlinable internal detection -->
   <SwiftInterface>MyLib.swiftinterface</SwiftInterface>
 </SwiftFramework>
 ```
+
+### `SwiftFrameworkDependency`
+
+Declares a dependency xcframework that your library imports. Each item adds a `-F` search path for Swift wrapper compilation and injects a `<PackageReference>` in the NuGet package for consumers.
+
+```xml
+<ItemGroup>
+  <SwiftFrameworkDependency Include="../SmartCardIO.xcframework"
+                            PackageId="SmartCardIO.Swift.iOS"
+                            PackageVersion="1.0.0" />
+</ItemGroup>
+```
+
+#### SwiftFrameworkDependency Metadata
+
+| Metadata | Required | Description |
+|----------|----------|-------------|
+| `PackageId` | For NuGet pack | NuGet package ID for the dependency. Used to generate a `<PackageReference>` in the NuGet package so consumers get the dependency automatically. Build warns (`SWIFTBIND040`) if missing. |
+| `PackageVersion` | For NuGet pack | NuGet package version for the dependency. Paired with `PackageId`. Build warns (`SWIFTBIND040`) if missing. |
+| `ModuleDatabasePath` | No | Path to a dependency module database XML (e.g., `DependencyDatabase.xml`). Enables cross-module type resolution — the generator can resolve types from the dependency instead of falling back to `AnyType`. Build warns (`SWIFTBIND073`) if the path doesn't exist. |
+
+```xml
+<SwiftFrameworkDependency Include="../Dep.xcframework"
+                          PackageId="Dep.Swift.iOS"
+                          PackageVersion="1.0.0"
+                          ModuleDatabasePath="../dep-output/DepDatabase.xml" />
+```
+
+> **Tip:** For sibling binding projects in the same solution, prefer `<ProjectReference>` instead — the SDK auto-resolves dependency xcframework search paths and module databases. See [Framework Dependencies](Getting-Started#framework-dependencies).
+
+### `SwiftModuleDatabase`
+
+Provides module database XML files for cross-module type resolution. Typically consumed automatically from NuGet packages (which include `{Module}Database.xml` in their `buildTransitive/` folder). You only need to declare these manually when consuming pre-built module databases outside of NuGet.
+
+```xml
+<ItemGroup>
+  <SwiftModuleDatabase Include="path/to/DepDatabase.xml" />
+</ItemGroup>
+```
+
+---
 
 ## Namespace Control
 
@@ -123,14 +208,103 @@ The MSBuild SDK uses fingerprint-based incremental builds. Generation is skipped
 - `Info.plist`
 - `.swiftinterface` files
 - Supplementary inputs (SymbolGraph, BridgeHints, SwiftInterface)
-- Generation-affecting properties (namespace, platform target, etc.)
+- Dependency xcframework contents
+- Module database files
+- Generation-affecting properties (namespace, platform target, architectures, package ID, doc comments, auto-detect dependencies)
 
 The fingerprint check takes ~50ms. To force regeneration, delete the stamp file:
 
 ```bash
-rm obj/swift-binding/swift-binding.stamp
+rm obj/Debug/net10.0-ios/swift-binding/swift-binding.stamp
 dotnet build
 ```
+
+---
+
+## Implicit SDK Behavior
+
+The SDK sets several properties automatically that you generally don't need to configure:
+
+- **Warning suppressions** — `CS0169` (unused field), `CA1420` (P/Invoke safety), and `SB0001`–`SB0004` (Swift binding diagnostics) are suppressed by default. If you need to re-enable any, remove them from `<NoWarn>` in your project file.
+- **`AllowUnsafeBlocks`** — Enabled for Swift bindings (required for P/Invoke marshalling). Disabled for ObjC bindings.
+- **`DisableRuntimeMarshallingAttribute`** — Applied automatically for Swift bindings (required by `LibraryImport`).
+- **`Nullable`** and **`ImplicitUsings`** — Both enabled.
+
+---
+
+## Common Scenarios
+
+### Fast iteration during development
+
+Compile only the simulator wrapper for faster builds (~2x speedup), then restore `all` before packing:
+
+```xml
+<PropertyGroup>
+  <SwiftWrapperArchitectures>simulator</SwiftWrapperArchitectures>
+</PropertyGroup>
+```
+
+Or pass it on the command line without editing the project file:
+
+```bash
+dotnet build -p:SwiftWrapperArchitectures=simulator
+```
+
+### Debugging generator output
+
+Increase verbosity to see what the generator is doing:
+
+```bash
+dotnet build -p:SwiftGeneratorVerbosity=2
+```
+
+### Binding a library with known wrapper issues
+
+Some libraries have public APIs that reference internal types, causing wrapper compilation to fail. The C# bindings are still correct — only wrapper-dependent features (constructors, destructors, async methods) are affected:
+
+```xml
+<PropertyGroup>
+  <SwiftWrapperRequired>false</SwiftWrapperRequired>
+</PropertyGroup>
+```
+
+### Overriding a placeholder version
+
+If the xcframework uses Xcode's default "1.0" version (`SWIFTBIND020`):
+
+```xml
+<PropertyGroup>
+  <PackageVersion>2.5.0</PackageVersion>
+</PropertyGroup>
+```
+
+### Multi-framework vendor SDK (e.g., Stripe)
+
+Each framework gets its own binding project. Use `<ProjectReference>` for intra-vendor dependencies:
+
+```
+stripe-bindings/
+├── StripeCore.Swift.iOS/
+│   ├── StripeCore.Swift.iOS.csproj
+│   └── StripeCore.xcframework/
+├── StripePayments.Swift.iOS/
+│   ├── StripePayments.Swift.iOS.csproj    ← ProjectReference to StripeCore
+│   └── StripePayments.xcframework/
+```
+
+```xml
+<!-- StripePayments.Swift.iOS.csproj -->
+<Project Sdk="SwiftBindings.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-ios</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../StripeCore.Swift.iOS/StripeCore.Swift.iOS.csproj" />
+  </ItemGroup>
+</Project>
+```
+
+The SDK automatically resolves dependency xcframework search paths from `<ProjectReference>` — no `<SwiftFrameworkDependency>` needed.
 
 ---
 
