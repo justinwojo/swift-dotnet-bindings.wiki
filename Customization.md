@@ -46,7 +46,7 @@ When using the `SwiftBindings.Sdk`, these MSBuild properties can be set in your 
 | `SwiftGeneratorVerbosity` | `1` | Generator log level. `0` = silent, `1` = normal, `2` = debug. Set to `2` to diagnose binding issues. |
 | `SwiftGenerateDocComments` | `true` | Automatically extract symbol graph data from the framework's `.swiftmodule` and convert Swift documentation into C# XML doc comments (IntelliSense). Set to `false` to skip extraction and speed up generation slightly. |
 | `SwiftAutoDetectDependencies` | `true` | Automatically detect framework dependencies by analyzing binary linkage. When enabled, the SDK emits `SWIFTBIND060`/`SWIFTBIND080` diagnostics for missing dependencies and auto-injects `<ProjectReference>` items for sibling binding projects. Set to `false` to disable. |
-| `SwiftFrameworkType` | *(auto-detected)* | Force the binding pipeline type. Set to `ObjC` to use the Objective-C binding pipeline regardless of auto-detection. When set to `ObjC`, the SDK enables `IsBindingProject`, disables `AllowUnsafeBlocks`, and removes the implicit `SwiftBindings.Runtime` reference. Leave unset for automatic detection (recommended). |
+| `SwiftFrameworkType` | *(unset)* | Set to `ObjC` for pure Objective-C frameworks. This switches the generator to the ObjC binding pipeline and configures the SDK accordingly (`IsBindingProject=true`, `AllowUnsafeBlocks=false`, no implicit `SwiftBindings.Runtime` reference). **Must be set explicitly** — the generator auto-detects ObjC frameworks at generation time, but SDK-level property changes (binding project mode, runtime reference) only apply when this is explicitly set to `ObjC`. Leave unset for Swift frameworks. |
 
 ### Wrapper Compilation
 
