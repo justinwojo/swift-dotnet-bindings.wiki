@@ -52,7 +52,28 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | `SWIFTBIND072` | Invalid module database XML | Verify XML validity; regenerate by building the dependency project. |
 | `SWIFTBIND073` | Module database path doesn't exist (SDK) | Build dependency project first, or remove `ModuleDatabasePath` metadata. |
 | `SWIFTBIND080` | Cross-module dependency detected, no sibling project found | Add a `<ProjectReference>` to the dependency binding project, or use `<SwiftFrameworkDependency>` with `PackageId`/`PackageVersion` for NuGet. The warning message includes both options with concrete paths. |
+| `SWIFTBIND090` | SafeHandle or non-blittable parameter in CallConvSwift P/Invoke | Generator bug — the P/Invoke should use a @_cdecl wrapper instead. File an issue. |
+| `SWIFTBIND091` | Non-blittable return type in CallConvSwift P/Invoke | Generator bug — the P/Invoke should use a @_cdecl wrapper instead. File an issue. |
+| `SWIFTBIND092` | Cross-module dispatch thunk targeting wrong library | Generator bug — Tj dispatch symbol references wrong dylib. File an issue. |
+| `SWIFTBIND093` | @_cdecl wrapper entry point targeting original library | Generator bug — wrapper P/Invoke should target the wrapper library, not the original. File an issue. |
+| `SWIFTBIND094` | CallConvCdecl targeting mangled Swift symbol | Generator bug — CallConvCdecl should only target @_cdecl entry points, not mangled symbols. File an issue. |
 | `SWIFTBIND100` | `<SwiftPackage>` used (not yet available) | SPM support is planned. Build your SPM package into an xcframework first, then use `<SwiftFramework>`. |
+
+### Error Categories
+
+**Discovery (SWIFTBIND001-003):** The SDK couldn't find a valid xcframework to bind. These occur at the start of the build before any generation happens.
+
+**Platform (SWIFTBIND010):** Only Apple platform TFMs are supported. The project must target `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, or `net10.0-tvos`.
+
+**Metadata (SWIFTBIND020-021, SWIFTBIND035):** Version information couldn't be extracted from the xcframework. These are warnings for `dotnet pack` — they don't affect binding generation.
+
+**Dependencies (SWIFTBIND040, SWIFTBIND060, SWIFTBIND070-073, SWIFTBIND080):** The library imports another Swift framework that wasn't provided. These are the most common errors for multi-framework projects. See [Framework Dependencies](#no-such-module-in-swift-wrapper) below.
+
+**Wrapper Compilation (SWIFTBIND050-051):** The Swift wrapper library failed to compile. The C# bindings are still valid — only wrapper-dependent features (constructors, destructors, async methods) are affected. Set `<SwiftWrapperRequired>false</SwiftWrapperRequired>` to downgrade to a warning if you don't need wrapper features.
+
+**NuGet Pack (SWIFTBIND030-031):** Pack validation failures. Ensure both device and simulator slices are compiled before packing.
+
+**ABI Contract (SWIFTBIND090-094):** Internal consistency checks on generated P/Invoke signatures. These indicate generator bugs — if you see one, file an issue with the ABI JSON and generated output.
 
 ---
 
