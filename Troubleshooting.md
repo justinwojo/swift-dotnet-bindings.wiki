@@ -35,35 +35,36 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | Code | Message | Fix |
 |------|---------|-----|
 | `SWIFTBIND001` | No xcframework found | Copy a `.xcframework` into the project directory, or add `<SwiftFramework Include="path/to/Library.xcframework" />` |
-| `SWIFTBIND002` | Multiple xcframeworks found (ambiguous) | Declare explicit `<SwiftFramework>` items in your `.csproj` |
+| `SWIFTBIND002` | Multiple xcframeworks found (ambiguous) | The SDK supports one xcframework per project. Create separate binding projects for each xcframework, or remove extra xcframeworks from the project directory. |
 | `SWIFTBIND003` | xcframework path doesn't exist | Check the path in your `<SwiftFramework>` item |
 | `SWIFTBIND010` | Unsupported target framework | Use a supported Apple platform TFM (`net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, `net10.0-tvos`) |
+| `SWIFTBIND011` | Platform version mismatch — consumer targets an older platform version than the library requires | Update your project's `SupportedOSPlatformVersion` to at least the version the library requires (shown in the warning message) |
 | `SWIFTBIND020` | Version placeholder detected | The framework uses Xcode's default "1.0" version. Set `<PackageVersion>` manually in your `.csproj` |
 | `SWIFTBIND021` | Dependency version placeholder | A framework dependency has a placeholder version. Set `<PackageVersion>` manually or verify the dependency xcframework's Info.plist |
 | `SWIFTBIND030` | Packing without `SwiftWrapperArchitectures=all` | Set `<SwiftWrapperArchitectures>all</SwiftWrapperArchitectures>` before running `dotnet pack` |
-| `SWIFTBIND031` | Wrapper xcframework missing device or simulator slice | Rebuild with `SwiftWrapperArchitectures=all` to compile both slices |
+| `SWIFTBIND031` | Wrapper xcframework missing device or simulator slice | Verify your source xcframework contains both device and simulator platform slices. If it only has one, rebuild the xcframework with both architectures, or set `<IsPackable>false</IsPackable>` for local-only use. |
 | `SWIFTBIND035` | Cannot resolve platform version for NuGet pack | Verify the xcframework's `Info.plist` contains version info, or set `<PackageVersion>` manually |
 | `SWIFTBIND040` | `SwiftFrameworkDependency` missing metadata | Add `PackageId` and `PackageVersion` metadata to each `<SwiftFrameworkDependency>` item for correct NuGet dependency propagation |
 | `SWIFTBIND050` | Swift wrapper compilation failed | Check for missing dependency frameworks. Use `<ProjectReference>` (auto-resolved), `<SwiftFrameworkDependency>`, or `--framework-dependency`. C# bindings remain valid — wrapper-dependent methods will throw `DllNotFoundException` at runtime. |
 | `SWIFTBIND051` | Wrapper compilation required but failed | The wrapper xcframework failed to compile and `SwiftWrapperRequired` is `true` (default). Constructor, destroy, and async wrappers will be unavailable at runtime. Fix the wrapper compilation error (see SWIFTBIND050), or set `<SwiftWrapperRequired>false</SwiftWrapperRequired>` to downgrade to a warning. |
 | `SWIFTBIND060` | Dependency detected but xcframework not found | Use `--framework-dependency` (CLI) or `<SwiftFrameworkDependency>` (SDK) to provide the dependency xcframework. |
 | `SWIFTBIND070` | Module database not found | Check path in `--module-database` or `ModuleDatabasePath` metadata. |
-| `SWIFTBIND071` | Module database targets current module | Don't pass the current module's own database as a dependency. |
+| `SWIFTBIND071` | Module database targets current module (info-level) | Informational only — the generator automatically skips a module database that targets the current module. No action needed. |
 | `SWIFTBIND072` | Invalid module database XML | Verify XML validity; regenerate by building the dependency project. |
 | `SWIFTBIND073` | Module database path doesn't exist (SDK) | Build dependency project first, or remove `ModuleDatabasePath` metadata. |
 | `SWIFTBIND080` | Cross-module dependency detected, no sibling project found | Add a `<ProjectReference>` to the dependency binding project, or use `<SwiftFrameworkDependency>` with `PackageId`/`PackageVersion` for NuGet. The warning message includes both options with concrete paths. |
-| `SWIFTBIND090` | SafeHandle or non-blittable parameter in CallConvSwift P/Invoke | Generator bug — the P/Invoke should use a @_cdecl wrapper instead. File an issue. |
-| `SWIFTBIND091` | Non-blittable return type in CallConvSwift P/Invoke | Generator bug — the P/Invoke should use a @_cdecl wrapper instead. File an issue. |
-| `SWIFTBIND092` | Cross-module dispatch thunk targeting wrong library | Generator bug — Tj dispatch symbol references wrong dylib. File an issue. |
-| `SWIFTBIND093` | @_cdecl wrapper entry point targeting original library | Generator bug — wrapper P/Invoke should target the wrapper library, not the original. File an issue. |
-| `SWIFTBIND094` | CallConvCdecl targeting mangled Swift symbol | Generator bug — CallConvCdecl should only target @_cdecl entry points, not mangled symbols. File an issue. |
+| `SWIFTBIND090` | Internal validation: incompatible parameter(s) | Internal validation detected an issue with the generated binding for this method (incompatible parameter types). This method may not work correctly at runtime. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with your xcframework. |
+| `SWIFTBIND091` | Internal validation: incompatible return type | Internal validation detected an issue with the generated binding for this method (incompatible return type). This method may not work correctly at runtime. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with your xcframework. |
+| `SWIFTBIND092` | Internal validation: cross-module reference mismatch | Internal validation detected an issue with the generated binding for this method (cross-module reference mismatch). This method may not work correctly at runtime. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with your xcframework. |
+| `SWIFTBIND093` | Internal validation: incorrect library target | Internal validation detected an issue with the generated binding for this method (incorrect library target). This method may not work correctly at runtime. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with your xcframework. |
+| `SWIFTBIND094` | Internal validation: calling convention mismatch | Internal validation detected an issue with the generated binding for this method (calling convention mismatch). This method may not work correctly at runtime. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with your xcframework. |
 | `SWIFTBIND100` | `<SwiftPackage>` used (not yet available) | SPM support is planned. Build your SPM package into an xcframework first, then use `<SwiftFramework>`. |
 
 ### Error Categories
 
 **Discovery (SWIFTBIND001-003):** The SDK couldn't find a valid xcframework to bind. These occur at the start of the build before any generation happens.
 
-**Platform (SWIFTBIND010):** Only Apple platform TFMs are supported. The project must target `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, or `net10.0-tvos`.
+**Platform (SWIFTBIND010-011):** `SWIFTBIND010`: Only Apple platform TFMs are supported — the project must target `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, or `net10.0-tvos`. `SWIFTBIND011`: The consuming project's `SupportedOSPlatformVersion` is lower than the library's minimum — update it to the version shown in the warning.
 
 **Metadata (SWIFTBIND020-021, SWIFTBIND035):** Version information couldn't be extracted from the xcframework. These are warnings for `dotnet pack` — they don't affect binding generation.
 
@@ -73,13 +74,21 @@ These errors come from the SDK's build targets and have clear remediation steps.
 
 **NuGet Pack (SWIFTBIND030-031):** Pack validation failures. Ensure both device and simulator slices are compiled before packing.
 
-**ABI Contract (SWIFTBIND090-094):** Internal consistency checks on generated P/Invoke signatures. These indicate generator bugs — if you see one, file an issue with the ABI JSON and generated output.
+**ABI Contract (SWIFTBIND090-094):** Internal consistency checks on generated P/Invoke signatures. These are rare and indicate the generator produced a binding that may not work correctly at runtime. If you see one, [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the xcframework and generated output.
 
 ---
 
 ## Generator Errors
 
-### "Static xcframework detected"
+These errors come from the generator CLI (not MSBuild) and are thrown as exceptions during xcframework analysis.
+
+| Code | Message | Fix |
+|------|---------|-----|
+| `SWIFTBIND101` | Static xcframework detected | Rebuild the framework as a dynamic library (`MACH_O_TYPE = mh_dylib`). [Details below.](#swiftbind101--static-xcframework-detected) |
+| `SWIFTBIND102` | No Swift module found | This may be an ObjC framework (auto-detected) or a Swift framework without library evolution. [Details below.](#swiftbind102--no-swift-module-found) |
+| `SWIFTBIND103` | swift-frontend failed to extract ABI | Ensure Xcode is installed and up to date. Check `xcode-select -p`. [Details below.](#swiftbind103--swift-frontend-failed) |
+
+### SWIFTBIND101 — "Static xcframework detected"
 
 The generator only supports **dynamic** xcframeworks (containing `.dylib` or `.framework` bundles). Static xcframeworks (`.a` archives) are not supported.
 
@@ -87,7 +96,7 @@ The generator only supports **dynamic** xcframeworks (containing `.dylib` or `.f
 
 **If this is a vendor xcframework:** Contact the library vendor and request a dynamic framework build. If a dynamic build isn't available, see [Alternative approaches for incompatible xcframeworks](#alternative-approaches-for-incompatible-xcframeworks) below.
 
-### "No Swift module found"
+### SWIFTBIND102 — "No Swift module found"
 
 The xcframework doesn't contain a `.swiftmodule` directory. This typically means it's a pure Objective-C framework.
 
@@ -114,7 +123,7 @@ This flag enables the stable ABI metadata (`.swiftinterface` files) that the gen
 
 **If this is a vendor xcframework:** Contact the library vendor and request a build with library evolution enabled. If that isn't possible, see [Alternative approaches for incompatible xcframeworks](#alternative-approaches-for-incompatible-xcframeworks) below.
 
-### "swift-frontend failed"
+### SWIFTBIND103 — "swift-frontend failed"
 
 ABI JSON extraction failed. This usually means the `.swiftinterface` file is malformed or the Xcode toolchain version is incompatible.
 
@@ -228,13 +237,19 @@ Swift allows method overloading that C# doesn't (e.g., methods differing only in
 * Assertion at jit-info.c:918, condition '!ji->async' not met
 ```
 
-This is a Mono JIT defect that affects two specific `CallConvSwift` patterns: returned thick closures and protocol metatype dispatch inside generic wrappers. **This kills the process — no managed exception handler can catch it.**
+The .NET Mono runtime (used on iOS Simulator) does not support the `CallConvSwift` calling convention in certain patterns. **This kills the process — no managed exception handler can catch it.**
 
-The generator handles this automatically — ~67% of P/Invokes already use `@_cdecl` wrappers (primarily because .NET's `CallConvSwift` only supports blittable types), which inherently avoids this Mono issue. The remaining ~29% use direct `CallConvSwift` for methods with purely blittable signatures, which work correctly on Mono. The small number of methods that can't receive wrappers (method-level generics) are annotated with `[Obsolete(DiagnosticId = "SB0001")]` warnings.
+The generator handles this automatically by routing methods through C-compatible wrapper functions that avoid the limitation:
+
+- ~67% of methods use `@_cdecl` wrappers (required because .NET's `CallConvSwift` only supports blittable types), which inherently avoids the issue
+- ~29% use direct `CallConvSwift` for methods with purely blittable signatures, which work correctly on Mono
+- The small number of methods that can't receive wrappers (method-level generics) are annotated with `[Obsolete(DiagnosticId = "SB0001")]` warnings
 
 Two additional runtime-level workarounds in `libSwiftBindingsRuntime.dylib` handle critical paths:
 - **SwiftString operations** — `ToString()`, `Length`, and constructor routed through `@_cdecl` wrappers
 - **Existential metadata** — `swift_getExistentialTypeMetadata` routed through `@_cdecl` wrapper
+
+**This issue does not affect NativeAOT** (device builds). NativeAOT fully supports `CallConvSwift`. See [NativeAOT Deployment](NativeAOT-Deployment).
 
 ### `SwiftRuntimeException: libSwiftBindingsRuntime.dylib not found`
 
@@ -320,9 +335,9 @@ Generated bindings use custom diagnostic IDs (via `[Obsolete]` attributes) to fl
 
 | ID | Meaning | Action |
 |----|---------|--------|
-| `SB0001` | **CallConvSwift fallback** — method uses direct `CallConvSwift` P/Invoke (no @_cdecl wrapper available). May crash on Mono (iOS Simulator). Safe on NativeAOT. | Suppressed automatically in NativeAOT builds. See [NativeAOT Deployment](NativeAOT-Deployment). |
+| `SB0001` | **Mono compatibility warning** — this method uses the Swift calling convention directly, which may crash on the Mono runtime (iOS Simulator). Fully safe on NativeAOT (device builds). | Suppressed automatically in NativeAOT builds. For Mono/Simulator, avoid calling this method or use NativeAOT deployment. See [NativeAOT Deployment](NativeAOT-Deployment). |
 | `SB0002` | **Missing symbol** — P/Invoke entry point not found in the library. Will throw `EntryPointNotFoundException`. | The Swift symbol wasn't exported. May need `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. |
-| `SB0003` | **Non-dispatchable protocol member** — can't dispatch through the witness table. Throws `NotSupportedException` on Swift-backed existentials. | Concrete type calls work fine. Only affects existential dispatch. |
+| `SB0003` | **Non-dispatchable protocol member** — this member cannot be called on protocol-typed values (e.g., `any MyProtocol` in Swift). Throws `NotSupportedException` at runtime. | Use a concrete type instead. Calling this member on a concrete type that conforms to the protocol works correctly. This is a Swift ABI limitation. |
 | `SB0004` | **Empty protocol interface** — all members were skipped. Interface exists for type identity only. | Check `binding-report.json` for skip reasons. |
 | `SB1001` | **Undisposed ISwiftObject** — a local `ISwiftObject` variable is not disposed via `using` or explicit `Dispose()`. Roslyn analyzer warning. | Add a `using` declaration or call `Dispose()` when done. See [Ownership](Ownership). |
 

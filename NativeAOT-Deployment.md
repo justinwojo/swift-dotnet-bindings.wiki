@@ -107,7 +107,7 @@ The generator uses custom diagnostic IDs instead of generic `CS0618`/`CS0619`:
 |----|---------|---------------|
 | `SB0001` | **CallConvSwift fallback** — method uses direct `CallConvSwift` P/Invoke (no @_cdecl wrapper available). May crash on Mono. Safe on NativeAOT. | Yes — auto-suppressed in `Direct` mode |
 | `SB0002` | **Missing symbol** — P/Invoke entry point not exported by the library. Will throw `EntryPointNotFoundException` at runtime on any runtime. | No — always relevant |
-| `SB0003` | **Non-dispatchable protocol member** — can't dispatch through the witness table (e.g., mutating, async, or unsupported return type). Throws `NotSupportedException` on Swift-backed existentials. Concrete type calls work. | No — always relevant |
+| `SB0003` | **Non-dispatchable protocol member** — this member cannot be called on protocol-typed values (e.g., `any MyProtocol`). Throws `NotSupportedException` at runtime. Use a concrete type instead. | No — always relevant |
 | `SB0004` | **Empty protocol interface** — all members were skipped during binding generation. The interface exists for type identity but has no callable API surface. | No — always relevant |
 | `SB1001` | **Undisposed ISwiftObject** — Roslyn analyzer warning when a local `ISwiftObject` variable isn't disposed via `using` or `Dispose()`. | No — always relevant |
 
