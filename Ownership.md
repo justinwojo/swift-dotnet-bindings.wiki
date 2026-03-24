@@ -78,31 +78,31 @@ using (new SwiftDisposeScope())           // outer
 
 ## For Struct Bindings Projected as Classes
 
-Some Swift structs are projected as C# **classes** rather than structs — specifically non-frozen structs and frozen structs with reference fields (e.g., `String` properties). These **do require** `using`/`Dispose()`:
-
-- Swift's deinitializer must run to release ref-counted fields
-- On NativeAOT (production/device), the finalizer provides a safety net via direct VWT Destroy call
-- On Mono (simulator), VWT Destroy is skipped on the finalizer thread — always use `using` in development builds
+Some Swift structs are projected as C# **classes** rather than structs — specifically non-frozen structs and frozen structs with reference fields (e.g., `String` properties). Like Swift class bindings, the GC finalizer handles cleanup automatically — disposal is **optional**:
 
 ```csharp
-// Non-frozen struct — always use 'using' or SwiftDisposeScope
-using var config = ImagePipeline.Configuration();
+// Works fine — GC finalizer runs VWT Destroy automatically
+var config = ImagePipeline.Configuration();
 config.MaxConcurrentDownloads = 4;
+
+// Also fine — deterministic cleanup at scope exit
+using var config2 = ImagePipeline.Configuration();
+config2.MaxConcurrentDownloads = 4;
 ```
 
-The `SB1001` analyzer reports a **Warning** for undisposed struct locals.
+Use `using` when you want deterministic cleanup of scarce resources — the same reason you'd use `using` on a `FileStream`.
+
+The `SB1001` analyzer reports an **Info**-level diagnostic for undisposed struct locals — a gentle reminder, not a warning.
 
 **Frozen blittable structs** (projected as C# `struct`) need **no disposal at all** — they're pure value types with empty `Dispose()` bodies.
 
 ### How to tell which type you have
 
-Check the C# type: if it's a `struct`, no disposal needed. If it's a `class`, check whether it implements `ISwiftStruct` — those need disposal. Swift classes (`ISwiftObject` without `ISwiftStruct`) are handled by the GC.
-
 | Swift Type | C# Projection | Implements | Disposal |
 |------------|---------------|------------|----------|
 | `class` | `class` | `ISwiftObject` | Optional (GC handles it) |
-| `struct` (non-frozen) | `class` | `ISwiftStruct` | **Required** — use `using` or scope |
-| `struct` (frozen, has reference fields) | `class` | `ISwiftStruct` | **Required** — use `using` or scope |
+| `struct` (non-frozen) | `class` | `ISwiftStruct` | Optional (GC handles it) |
+| `struct` (frozen, has reference fields) | `class` | `ISwiftStruct` | Optional (GC handles it) |
 | `struct` (frozen, all value fields) | `struct` | `ISwiftObject` | Not needed |
 | Protocol proxy | `class` | `ISwiftObject` | Recommended (holds native witness tables) |
 
@@ -112,10 +112,9 @@ Check the C# type: if it's a `struct`, no disposal needed. If it's a `class`, ch
 
 | Scenario | What to do |
 |----------|-----------|
-| Swift class, normal usage | Nothing — GC handles it |
-| Swift class, scarce resources | `using` or `Dispose()` for deterministic cleanup |
+| Swift class or struct binding, normal usage | Nothing — GC handles it |
+| Scarce resources (file handles, caches) | `using` or `Dispose()` for deterministic cleanup |
 | Many Swift objects in a loop | `SwiftDisposeScope` |
-| Struct binding (`ISwiftStruct`) | Always `using` or `Dispose()` |
 | Frozen blittable struct | Nothing needed |
 
 ---
