@@ -25,6 +25,14 @@ var viewController = session.ViewController;
 // Present viewController in your UIKit/MAUI layout
 ```
 
+## Build Integration
+
+The MSBuild SDK (`SwiftBindings.Sdk`) handles bridge compilation automatically. When `dotnet build` detects generated `*.SwiftUIBridge.swift` files, it compiles them into a `{Module}Bridge.xcframework` and includes it as a native reference. `dotnet pack` includes the bridge framework in the NuGet package so consumers get it automatically.
+
+No additional configuration is needed — if your xcframework contains SwiftUI views, the bridge is compiled and packaged alongside the wrapper.
+
+If bridge compilation fails (e.g., due to missing dependencies), you'll see warning `SWIFTBIND052`. The main bindings remain unaffected — only bridge-based SwiftUI sessions will throw `DllNotFoundException` at runtime. See [Troubleshooting](Troubleshooting#msbuild-sdk-errors) for details.
+
 ## Supported Parameter Types
 
 View initializer parameters are automatically bridged:
@@ -33,7 +41,7 @@ View initializer parameters are automatically bridged:
 |----------------|---------|---------|
 | Primitives | `Int`, `Bool`, `Double`, `Float` | Fully supported |
 | String | `String` | Fully supported |
-| Closures | `() -> Void`, `(Int, String) -> Void` | Up to 4 params; primitive, String, and class args |
+| Closures | `() -> Void`, `(Int, String) -> Bool` | Up to 4 params; primitive, String, and class args; primitive, String, and class returns |
 | Enums | Enum types with raw values | Via raw value conversion |
 | Classes | Reference types | Via opaque pointer |
 | Structs | Non-frozen and frozen-with-memory structs | Via opaque pointer with `.pointee` reconstruction |
@@ -43,7 +51,12 @@ View initializer parameters are automatically bridged:
 
 Generic SwiftUI Views with View-constrained type parameters (e.g., `AnimatedImage<Placeholder: View>`) are automatically bridged. The generator analyzes each generic parameter and substitutes `EmptyView` as the default placeholder, including for `@ViewBuilder` closure parameters.
 
-Views with non-View generic constraints (e.g., `<T: Identifiable>`) currently fall back to template generation.
+Views with well-known non-View constraints are also resolved automatically:
+- **Hashable / Equatable / Comparable / Sendable / Codable** → `String`
+- **Numeric / BinaryInteger / SignedInteger / FixedWidthInteger** → `Int`
+- **FloatingPoint / BinaryFloatingPoint** → `Double`
+
+The resolved type becomes a normal bridged parameter that the C# consumer provides. Views with unknown constraints (e.g., `<T: Identifiable>`, custom protocols) fall back to template generation.
 
 You can control placeholder behavior via [bridge hints](#bridge-hints):
 
@@ -173,8 +186,7 @@ PresentViewController(nativeVC, animated: true, completionHandler: null);
 - **`@ViewBuilder` closures** — no SwiftUI view-building closures from C# (generic View-constrained params are substituted with `EmptyView`)
 - **Reactive bindings** — no Combine ↔ `INotifyPropertyChanged` bridge
 - **Frozen blittable struct params** — C# value types needing pinning (e.g., `CGPoint`)
-- **Closure non-primitive returns** — closures returning String or class types across the bridge
-- **Generic views with non-View constraints** — `<T: Identifiable>`, `<T: Hashable>` (template fallback)
+- **Generic views with unknown constraints** — `<T: Identifiable>`, custom protocols (template fallback; well-known constraints like Hashable/Numeric are resolved)
 
 The bridge handles configuration, dynamic state updates, and presentation. The SwiftUI rendering pipeline stays entirely in Swift.
 

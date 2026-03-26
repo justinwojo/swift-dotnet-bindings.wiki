@@ -114,6 +114,7 @@ The `Emitter` generates both C# and Swift code. It's organized by concern:
 ### Swift Emission
 
 - **@_cdecl wrappers** — C-callable entry points for constructors, methods, and properties where the calling convention requires C compatibility (non-blittable types, float-field structs, dispatch thunks, etc.)
+- **Native ARM64 thunks** — assembly-level bridges from `CallConvCdecl` to `swiftcc` for synchronous, non-generic methods with blittable signatures
 - **Async wrappers** — `@_cdecl` functions that bridge async Swift calls to C# callbacks
 - **Protocol dispatch stubs** — functions for witness table access
 - **Closure Cdecl wrappers** — functions that convert `@convention(c)` closures to `@convention(swift)`
@@ -192,12 +193,47 @@ The `SwiftBindings.Runtime` package provides the core interop types: `SwiftStrin
 
 ## P/Invoke Calling Conventions
 
-Generated P/Invoke declarations use two calling conventions:
+Generated P/Invoke declarations use one of three mechanisms to call Swift code from C#:
 
-- **`CallConvSwift`** — .NET's Swift calling convention, which routes `self` to register x20, errors to x21, and indirect results to x8 on ARM64. It also handles struct lowering — decomposing value types into register-sized primitives per the Swift ABI spec. Used by ~29% of P/Invokes for methods with purely blittable signatures.
-- **`CallConvCdecl`** — standard C calling convention, used by ~67% of P/Invokes via generated `@_cdecl` Swift wrapper functions. The primary driver is that `CallConvSwift` only supports blittable types — any method touching `String`, `Optional`, `Array`, or class instances needs a wrapper. Additional wrappers handle Swift ABI patterns that C# P/Invoke can't express (vtable dispatch, hidden metatype parameters, closure bridging). Also used for SwiftUI bridge and runtime helper functions.
+### Native ARM64 Thunks
 
-These percentages are averages across 51 third-party library bindings. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture) for the full breakdown.
+For synchronous, non-generic methods with blittable signatures, the generator emits ARM64 assembly thunks — tiny bridging functions that translate from the C calling convention (`CallConvCdecl`) to the Swift calling convention at the register level. These are compiled into the wrapper xcframework alongside @_cdecl functions.
+
+Thunk templates handle:
+- **Tail call** — single `b` instruction for returns ≤16 bytes (zero overhead)
+- **Self-in-x20** — moves `x0→x20` and shifts parameters for instance methods
+- **Metatype-in-x20** — loads type metadata for static methods and constructors
+- **Struct return bridge** — saves x8, calls Swift, stores registers to the result buffer
+- **SwiftError-in-x21** — captures error output for throwing functions
+
+Thunks are the first mechanism attempted. They're ineligible for async methods, generics, closures, inout parameters, non-frozen struct accessors, and methods with types that can't be lowered to registers.
+
+### @_cdecl Swift Wrappers
+
+When a method isn't thunk-eligible, the generator falls back to `@_cdecl` Swift wrapper functions — C-callable entry points that internally call the real Swift function using the full Swift ABI. These handle everything thunks can't:
+- Non-blittable types (`String`, `Optional`, `Array`, class instances)
+- Async methods (callback-based bridging)
+- Generic methods (type metadata threading)
+- Closure parameters (Swift closure bridging)
+- Vtable dispatch (non-final class methods)
+- Hidden metatype parameters (static class methods)
+
+### Direct CallConvSwift
+
+Methods that can't receive either a thunk or @_cdecl wrapper fall back to .NET's `CallConvSwift` calling convention, calling the Swift symbol directly. These are annotated with `SB0001` warnings. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture).
+
+### Distribution across real-world libraries
+
+The ratio varies by library API surface. Libraries with simple, value-type-heavy APIs have higher thunk ratios; libraries with generics and closures rely more on @_cdecl wrappers.
+
+| Library | Thunks | @_cdecl | CallConvSwift |
+|---------|--------|---------|---------------|
+| Nuke (image loading) | 17% | 79% | 4% |
+| Lottie (animations) | 22% | 72% | 6% |
+| BlinkID (document scanning) | 6% | 89% | 5% |
+| Stripe (payments, 14 modules) | 11% | 87% | 2% |
+
+Across all 46 validated libraries (10,600+ P/Invokes): ~15% thunks, ~76% @_cdecl wrappers, ~9% direct CallConvSwift.
 
 ## Project Structure
 
@@ -219,7 +255,7 @@ src/
 ├── Swift.Bindings.Sdk/          MSBuild SDK package
 └── Swift.Bindings.Templates/    dotnet new template
 
-TestFramework/                   Comprehensive test library + runtime tests
+BindingTests/                    Comprehensive test library + runtime tests
 validation-libraries.json        Library validation manifest (46 libraries, 90 targets)
 scripts/                         Fetch + build infrastructure
 ```

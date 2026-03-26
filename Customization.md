@@ -13,7 +13,7 @@ The generator accepts these options:
 | `-o, --output <path>` | **(Required)** Output directory |
 | `--platform <platform>` | Target Apple platform: `ios` (default), `macos`, `tvos`, `maccatalyst`. |
 | `--platform-target <target>` | `simulator` (default for iOS/tvOS) or `device`. Selects xcframework slice. Not applicable for macOS/Catalyst. |
-| `-l, --library-name <name>` | Runtime library name for `DllImport`. Defaults to dylib path. |
+| `-l, --library-name <name>` | Runtime library name for `LibraryImport`. Defaults to dylib path. |
 | `--async-library <name>` | Library name for async wrapper functions. Usually `SwiftBindings`. |
 | `-s, --swiftinterface <path>` | Path to `.swiftinterface` file. Detects `@inlinable internal` members. |
 | `--symbolgraph <path>` | Path to symbol graph JSON. Generates C# XML doc comments from Swift docs. In xcframework mode, extracted automatically if not provided. |

@@ -47,6 +47,7 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | `SWIFTBIND040` | `SwiftFrameworkDependency` missing metadata | Add `PackageId` and `PackageVersion` metadata to each `<SwiftFrameworkDependency>` item for correct NuGet dependency propagation |
 | `SWIFTBIND050` | Swift wrapper compilation failed | Check for missing dependency frameworks. Use `<ProjectReference>` (auto-resolved), `<SwiftFrameworkDependency>`, or `--framework-dependency`. C# bindings remain valid — wrapper-dependent methods will throw `DllNotFoundException` at runtime. |
 | `SWIFTBIND051` | Wrapper compilation required but failed | The wrapper xcframework failed to compile and `SwiftWrapperRequired` is `true` (default). Constructor, destroy, and async wrappers will be unavailable at runtime. Fix the wrapper compilation error (see SWIFTBIND050), or set `<SwiftWrapperRequired>false</SwiftWrapperRequired>` to downgrade to a warning. |
+| `SWIFTBIND052` | SwiftUI bridge compilation failed | Bridge `.swift` files were generated but couldn't be compiled. SwiftUI bridge sessions will throw `DllNotFoundException` at runtime. The main bindings are unaffected. Check for missing dependency frameworks. |
 | `SWIFTBIND060` | Dependency detected but xcframework not found | Use `--framework-dependency` (CLI) or `<SwiftFrameworkDependency>` (SDK) to provide the dependency xcframework. |
 | `SWIFTBIND070` | Module database not found | Check path in `--module-database` or `ModuleDatabasePath` metadata. |
 | `SWIFTBIND071` | Module database targets current module (info-level) | Informational only — the generator automatically skips a module database that targets the current module. No action needed. |
@@ -70,7 +71,7 @@ These errors come from the SDK's build targets and have clear remediation steps.
 
 **Dependencies (SWIFTBIND040, SWIFTBIND060, SWIFTBIND070-073, SWIFTBIND080):** The library imports another Swift framework that wasn't provided. These are the most common errors for multi-framework projects. See [Framework Dependencies](#no-such-module-in-swift-wrapper) below.
 
-**Wrapper Compilation (SWIFTBIND050-051):** The Swift wrapper library failed to compile. The C# bindings are still valid — only wrapper-dependent features (constructors, destructors, async methods) are affected. Set `<SwiftWrapperRequired>false</SwiftWrapperRequired>` to downgrade to a warning if you don't need wrapper features.
+**Wrapper Compilation (SWIFTBIND050-052):** The Swift wrapper or bridge library failed to compile. The C# bindings are still valid — only wrapper-dependent features (constructors, destructors, async methods) or SwiftUI bridge sessions are affected. Set `<SwiftWrapperRequired>false</SwiftWrapperRequired>` to downgrade wrapper errors to warnings. Bridge failures (`SWIFTBIND052`) are always warnings.
 
 **NuGet Pack (SWIFTBIND030-031):** Pack validation failures. Ensure both device and simulator slices are compiled before packing.
 
@@ -239,11 +240,13 @@ Swift allows method overloading that C# doesn't (e.g., methods differing only in
 
 The .NET Mono runtime (used on iOS Simulator) does not support the `CallConvSwift` calling convention in certain patterns. **This kills the process — no managed exception handler can catch it.**
 
-The generator handles this automatically by routing methods through C-compatible wrapper functions that avoid the limitation:
+The generator handles this automatically by routing methods through native thunks and C-compatible wrapper functions that avoid the limitation:
 
-- ~67% of methods use `@_cdecl` wrappers (required because .NET's `CallConvSwift` only supports blittable types), which inherently avoids the issue
-- ~29% use direct `CallConvSwift` for methods with purely blittable signatures, which work correctly on Mono
-- The small number of methods that can't receive wrappers (method-level generics) are annotated with `[Obsolete(DiagnosticId = "SB0001")]` warnings
+- The generator first tries **native ARM64 thunks** (`CallConvCdecl`) for synchronous, non-generic methods with blittable signatures
+- When thunks aren't eligible, it falls back to **@_cdecl Swift wrappers** (`CallConvCdecl`) — handling async, generic, closure, and non-blittable patterns
+- A small number of methods that can't receive either mechanism use **direct `CallConvSwift`** and are annotated with `[Obsolete(DiagnosticId = "SB0001")]` warnings
+
+For representative libraries (Nuke, Lottie, BlinkID, Stripe), 94–98% of P/Invokes use `CallConvCdecl`.
 
 Two additional runtime-level workarounds in `libSwiftBindingsRuntime.dylib` handle critical paths:
 - **SwiftString operations** — `ToString()`, `Length`, and constructor routed through `@_cdecl` wrappers
@@ -282,6 +285,7 @@ obj/Debug/<tfm>/swift-binding/
 ├── MyLibrary.cs                         # C# bindings (P/Invoke declarations, type wrappers)
 ├── MyLibrary.swift                      # Swift wrapper (async support, protocol dispatch)
 ├── MyLibrarySwiftBindings.xcframework/  # Compiled Swift wrapper
+├── MyLibraryBridge.xcframework/         # Compiled SwiftUI bridge (if views detected)
 ├── binding-report.json                  # What was bound and what was skipped
 ├── binding-metadata.props               # Extracted framework metadata
 ├── MyLibrary.Swift.<Platform>.targets   # Consumer NuGet targets
@@ -296,7 +300,7 @@ Where `<tfm>` is your target framework (e.g., `net10.0-ios`, `net10.0-macos`) an
 
 The `.cs` file is the place to look when something goes wrong at runtime. Each bound method has:
 
-- A `[DllImport]` P/Invoke declaration with the mangled Swift symbol name
+- A `[LibraryImport]` P/Invoke declaration with the mangled Swift symbol name
 - A public C# method that marshals arguments, calls the P/Invoke, and marshals the return value
 - `[Obsolete("SBxxxx")]` attributes flagging known risks (see [Binding Diagnostic IDs](#binding-diagnostic-ids))
 
@@ -335,7 +339,7 @@ Generated bindings use custom diagnostic IDs (via `[Obsolete]` attributes) to fl
 
 | ID | Meaning | Action |
 |----|---------|--------|
-| `SB0001` | **Mono compatibility warning** — this method uses the Swift calling convention directly, which may crash on the Mono runtime (iOS Simulator). Fully safe on NativeAOT (device builds). | Suppressed automatically in NativeAOT builds. For Mono/Simulator, avoid calling this method or use NativeAOT deployment. See [NativeAOT Deployment](NativeAOT-Deployment). |
+| `SB0001` | **Mono compatibility warning** — this method uses the Swift calling convention directly (no @_cdecl wrapper or native thunk available), which may crash on the Mono runtime (iOS Simulator). Fully safe on NativeAOT (device builds). | Suppressed automatically in NativeAOT builds. For Mono/Simulator, avoid calling this method or use NativeAOT deployment. See [NativeAOT Deployment](NativeAOT-Deployment). |
 | `SB0002` | **Missing symbol** — P/Invoke entry point not found in the library. Will throw `EntryPointNotFoundException`. | The Swift symbol wasn't exported. May need `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. |
 | `SB0003` | **Non-dispatchable protocol member** — this member cannot be called on protocol-typed values (e.g., `any MyProtocol` in Swift). Throws `NotSupportedException` at runtime. | Use a concrete type instead. Calling this member on a concrete type that conforms to the protocol works correctly. This is a Swift ABI limitation. |
 | `SB0004` | **Empty protocol interface** — all members were skipped. Interface exists for type identity only. | Check `binding-report.json` for skip reasons. |

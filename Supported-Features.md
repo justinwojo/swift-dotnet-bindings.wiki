@@ -99,9 +99,8 @@ obj.OnComplete((count, success) => {
 ```
 
 - **`@convention(c)` closures** — direct Cdecl mapping
-- **`@escaping` closures with primitive, frozen struct, and complex enum args** — Cdecl expansion (Mono JIT safe)
+- **`@escaping` closures with primitive, frozen struct, class, String, and complex enum args** — Cdecl expansion via `@_cdecl` wrappers
 - **Async and throwing closures** — callback-based bridging
-- **Closures with String/class args** — legacy CallConvSwift path
 
 ## Enum Support
 
@@ -169,7 +168,7 @@ Five libraries have dedicated iOS Simulator test apps with end-to-end runtime va
 | **BlinkID UX** (scanning UI) | 21 | UX overlay, delegate callbacks, view integration |
 | **Stripe** (payments) | 16 | Payment intent, SDK configuration, API types |
 
-The generator also includes 694 runtime tests in its own test framework (647 passing, 47 skipped), exercising the full interop surface — classes, structs, enums, protocols, closures, async, tuples, generics, SwiftUI bridging, and ownership lifecycle.
+The generator also includes over 1,000 runtime tests in its own test framework (966 passing, 45 skipped), exercising the full interop surface — classes, structs, enums, protocols, closures, async, tuples, generics, SwiftUI bridging, and ownership lifecycle.
 
 Skipped members are primarily exotic patterns: existential arguments in bound generics, Combine publishers, unsatisfied generic constraints, and compound assignment operators with no C# equivalent. The binding report (`binding-report.json`) documents exactly which members are skipped and why.
 

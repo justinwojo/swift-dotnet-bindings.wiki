@@ -19,19 +19,17 @@ If your library wasn't built this way, the generator will either produce no type
 
 ## Calling Convention Architecture
 
-.NET's `CallConvSwift` handles Swift-specific register placement — routing `self` to x20, errors to x21, and indirect results to x8 on ARM64 — plus struct lowering (decomposing value types into register-sized primitives). However, `CallConvSwift` only supports **blittable types** (pure value types without GC pointers). Any method signature that includes `String`, `Optional<T>`, `Array<T>`, class instances, or other managed types is rejected by the .NET runtime's marshalling layer.
+The generator routes each P/Invoke through one of three mechanisms, tried in priority order: native ARM64 thunks, @_cdecl Swift wrappers, or direct `CallConvSwift` as a last resort.
 
-The generator works around this with **`@_cdecl` Swift wrapper functions** that present a simple C-compatible signature to .NET, then internally call the real Swift function using the full Swift ABI. Across 51 third-party library bindings (Nuke, Alamofire, Stripe, Lottie, BlinkID, Kingfisher, and others), the average ratio is:
+### Native ARM64 Thunks (tried first)
 
-- **~67% use `@_cdecl` wrappers** (`CallConvCdecl`) — routed through a Swift wrapper function
-- **~29% use direct `CallConvSwift`** — calling the Swift symbol directly from C#
-- **~4% other** (helper functions, runtime utilities)
+For synchronous, non-generic methods with blittable signatures, the generator emits ARM64 assembly thunks — tiny bridging functions that translate from `CallConvCdecl` to the Swift calling convention at the register level. These are compiled into the wrapper xcframework and require no Swift compiler involvement.
 
-Individual libraries range from ~33% Cdecl (simple value-type APIs like DeviceKit) to 100% Cdecl (class-heavy SDKs like Stripe), depending on how heavily the API surface uses non-blittable types.
+Thunks are ineligible for: async methods, generics, closures, inout parameters, non-frozen struct accessors, typed throws, and methods with types that can't be lowered to registers.
 
-### Why @_cdecl wrappers are needed
+### @_cdecl Swift Wrappers (fallback for complex patterns)
 
-The reasons fall into three categories, ordered by impact:
+When a method isn't thunk-eligible, the generator emits a Swift wrapper function with `@_cdecl` that presents a C-compatible signature (`CallConvCdecl`) to .NET, then internally calls the real Swift function using the full Swift ABI. The primary drivers are:
 
 **1. Non-blittable type marshalling** (~50% of all wrappers)
 
@@ -64,21 +62,31 @@ A small number of wrappers work around specific bugs in the Mono and NativeAOT r
 |---|---|---|
 | Custom struct float/double fields in wrong registers | NativeAOT | The struct lowering correctly identifies float fields, but the JIT places them in GPR instead of FPR. System types like `CGRect` are unaffected. |
 | Custom integer structs > 16 bytes | NativeAOT | SIGSEGV on multi-register integer structs (pointer vs register confusion) |
-| Returned thick closures | Mono | 16-byte struct return ABI mismatch crashes `delegate* unmanaged[Swift]` with `SwiftSelf` |
 | Protocol metatype dispatch | Mono | `unsafeBitCast` to `any Protocol.Type` inside generic wrappers triggers `jit-info.c:918` JIT assertion |
 
-### What can't be wrapped
+### Direct CallConvSwift (last resort)
 
-A small number of methods can't receive @_cdecl wrappers and fall back to direct `CallConvSwift` (annotated with `SB0001`):
+Methods that can't receive either a thunk or @_cdecl wrapper fall back to direct `CallConvSwift` (annotated with `SB0001`):
 
 | Category | Why |
 |----------|-----|
 | Method-level generics | No parent type to extend with protocol-based dispatch |
 | Optional\<existential\> | Needs protocol proxy conversion in wrapper marshalling |
+| `@_silgen_name` wrappers | These keep Swift calling convention by design |
+| Cross-module extensions | Can't emit wrappers in a different module's namespace |
 
-### Path forward
+### Distribution across real-world libraries
 
-If .NET adds **non-blittable type support for `CallConvSwift`** — extending the marshalling pipeline to handle `SafeHandle`, managed strings, and GC-tracked types — the wrapper rate would drop from ~67% to ~20%. The remaining wrappers would be the ABI patterns that C# P/Invoke fundamentally can't express (vtable dispatch, hidden parameters, closure bridging) plus the small number of runtime bug workarounds.
+The ratio depends on the library's API surface. Simple value-type APIs have higher thunk ratios; generic/async-heavy APIs rely more on @_cdecl.
+
+| Library | Thunks | @_cdecl | CallConvSwift |
+|---------|--------|---------|---------------|
+| Nuke (image loading) | 17% | 79% | 4% |
+| Lottie (animations) | 22% | 72% | 6% |
+| BlinkID (document scanning) | 6% | 89% | 5% |
+| Stripe (payments, 14 modules) | 11% | 87% | 2% |
+
+Across all 46 validated libraries (10,600+ P/Invokes): ~15% thunks, ~76% @_cdecl wrappers, ~9% direct CallConvSwift. The `CallConvSwift` in the runtime itself (VWT operations, metadata accessors, ARC helpers) is separate and not counted here.
 
 ## Unsupported Swift Patterns
 
@@ -152,7 +160,7 @@ The binding report (`binding-report.json`) in the output directory documents exa
 
 Swift class instances (`SwiftClassHandle<T>`) call `swift_release` from the GC finalizer during normal garbage collection, which triggers the Swift deinitializer if the reference count drops to zero. During process exit, the release is skipped to avoid calling into a potentially torn-down Swift runtime.
 
-Swift struct instances (`SwiftSafeHandle<T>`) are destroyed via the **Value Witness Table (VWT) Destroy** function pointer — a direct `CallConvSwift` call that works on both runtimes. On Mono, VWT Destroy is skipped on the finalizer thread; the managed buffer is still freed. Always use `using` or `Dispose()` for struct bindings to ensure deterministic cleanup.
+Swift struct instances (`SwiftSafeHandle<T>`) are destroyed via the **Value Witness Table (VWT) Destroy** function. On the explicit dispose path (user thread), VWT Destroy is called directly via the type's metadata. On the finalizer path (GC thread), a `CallConvCdecl` trampoline in `SwiftBindingsRuntime.dylib` is used instead — avoiding JIT compilation on the finalizer thread. On Mono, VWT Destroy is skipped on the finalizer thread during process exit; the managed buffer is still freed. Always use `using` or `Dispose()` for struct bindings to ensure deterministic cleanup.
 
 For deterministic cleanup regardless of runtime, **use `using` declarations** or explicit `Dispose()` calls:
 

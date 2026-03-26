@@ -59,7 +59,7 @@ Yes — the generator auto-detects ObjC frameworks and produces standard `ApiDef
 
 ### Will my app crash on iOS Simulator?
 
-Most APIs work fine on Simulator. ~67% of P/Invokes use `@_cdecl` wrappers (primarily because .NET's `CallConvSwift` only supports blittable types — any method with `String`, `Optional`, or class parameters needs a wrapper). The remaining ~29% use direct `CallConvSwift`, which works on both runtimes. A very small number of methods that can't receive wrappers (method-level generics) are annotated with `SB0001` warnings. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture).
+Most APIs work fine on Simulator. The vast majority of P/Invokes use `CallConvCdecl` — either through native ARM64 thunks or @_cdecl Swift wrappers — and work identically on both Mono (Simulator) and NativeAOT (device). For representative libraries like Nuke, Lottie, BlinkID, and Stripe, 94–98% of P/Invokes use `CallConvCdecl`. The remaining methods use direct `CallConvSwift`, which works on both runtimes for most patterns. Methods that can't receive thunks or wrappers are annotated with `SB0001` warnings. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture).
 
 ### Should I use NativeAOT?
 

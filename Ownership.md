@@ -145,7 +145,7 @@ If C# code calls `Arc.Retain()`, there must be exactly one release that fires on
 
 ### 6. VWT Destroy is for structs/enums only
 
-Struct and enum disposal calls the Value Witness Table (VWT) Destroy function via `delegate* unmanaged[Swift]` to run Swift's deinitializer (`deinitialize(count: 1)`). The .NET side separately frees the outer managed buffer. Classes don't need VWT Destroy — `SwiftClassHandle<T>` calls `Arc.Release` directly via its SafeHandle finalizer.
+Struct and enum disposal calls the Value Witness Table (VWT) Destroy function to run Swift's deinitializer (`deinitialize(count: 1)`). On the explicit dispose path (user thread), VWT Destroy is called directly via the type's cached metadata. On the finalizer path (GC thread), a `CallConvCdecl` trampoline in `SwiftBindingsRuntime.dylib` handles the call — avoiding JIT compilation on the finalizer thread. The .NET side separately frees the outer managed buffer. Classes don't need VWT Destroy — `SwiftClassHandle<T>` calls `Arc.Release` directly via its SafeHandle finalizer.
 
 ### 7. Async handoff must extend liveness beyond the P/Invoke frame
 
@@ -157,7 +157,7 @@ When an async P/Invoke hands off a reference to a Swift async continuation, the 
 
 ### 9. Wrapper-library routing is all-or-nothing per member
 
-A given method either routes entirely through the wrapper library (`@_cdecl` + `CallingConvention.Cdecl`) or entirely through direct P/Invoke (`CallConvSwift`).
+A given method routes through exactly one mechanism: `@_cdecl` wrapper (`CallingConvention.Cdecl`), native ARM64 thunk (`CallingConvention.Cdecl`), or direct P/Invoke (`CallConvSwift`).
 
 ### 10. Proxy/existential bridge objects must be explicitly disposable and idempotent
 
