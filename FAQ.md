@@ -8,9 +8,9 @@ Swift Bindings generates C# bindings from compiled Swift (or Objective-C) framew
 
 ### Are there pre-built packages I can just install?
 
-Yes. The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo provides ready-to-use NuGet packages for popular libraries — Nuke, Lottie, BlinkID, Stripe, and more. Install with `dotnet add package SwiftBindings.Nuke` and start using them immediately. No generator, no xcframework, no Swift knowledge needed.
+Coming soon. The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo will provide ready-to-use NuGet packages for popular libraries — Nuke, Lottie, BlinkID, Stripe, and more. Once available, you'll be able to install with `dotnet add package SwiftBindings.Nuke` and start using them immediately — no generator, no xcframework, no Swift knowledge needed.
 
-If the library you need isn't there, follow the [Getting Started](Getting-Started) guide to generate your own binding.
+In the meantime, follow the [Getting Started](Getting-Started) guide to generate your own binding.
 
 ### Do I need to know Swift?
 
@@ -63,7 +63,7 @@ Most APIs work fine on Simulator. The vast majority of P/Invokes use `CallConvCd
 
 ### Should I use NativeAOT?
 
-For production device builds, yes. NativeAOT eliminates the Mono-specific JIT limitations, produces compact binaries (~2 MB for a test app), and is the recommended deployment target. Note that NativeAOT has its own known issue with custom float-field structs, which the generator handles automatically. See [NativeAOT Deployment](NativeAOT-Deployment).
+For production device builds, yes. NativeAOT is the recommended deployment target — it's the default for `dotnet publish` on iOS since .NET 9, produces compact binaries (~2 MB for a test app), and avoids Mono AOT's residual JIT limitations. Most generated P/Invokes use `CallConvCdecl` (via native thunks or @_cdecl wrappers), so Simulator builds on Mono work reliably too — but NativeAOT remains the right choice for shipping apps. Note that NativeAOT has one known issue with custom float-field structs, which the generator handles automatically. See [NativeAOT Deployment](NativeAOT-Deployment).
 
 ### Do I need to manage memory manually?
 
