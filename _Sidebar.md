@@ -8,6 +8,7 @@
 - [How Bindings Map](How-Bindings-Map)
 
 **Guides**
+- [Upgrading](Upgrading)
 - [SwiftUI Interop](SwiftUI-Interop)
 - [Customization](Customization)
 - [NativeAOT Deployment](NativeAOT-Deployment)

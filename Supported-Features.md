@@ -8,7 +8,7 @@
 | **Structs (frozen)** | C# struct or class | Blittable frozen structs → C# struct. Non-blittable (contains ref types) → C# class with buffer. |
 | **Structs (non-frozen)** | C# class with SafeHandle | Opaque payload — size not known at compile time. |
 | **Enums** | C# class | Associated values, raw representable, `init?(rawValue:)` as `FromRawValue()`. |
-| **Protocols** | C# interface + proxy class | Interface for calling Swift, proxy class for implementing from C#. |
+| **Protocols** | C# interface + proxy class | Interface for calling Swift, proxy class for implementing from C#. Inheritance hierarchies preserved (C# interfaces inherit from parent protocol interfaces). |
 | **Generics** | Bound generics | `Array<Int>`, `Optional<String>`, generic classes/enums. Unbound type parameters in properties/methods/constructors. |
 | **Actors** | C# class | `@MainActor`-isolated members emitted as synchronous C# APIs (consumer manages thread affinity). Custom actors detected but isolation not enforced. |
 | **Existential containers** | `any Protocol` → interface | Protocol composition types supported. Concrete types can be boxed into existentials via `IExistentialBoxable`. |
@@ -24,7 +24,9 @@
 | **Operators** | C# operator overloads | Arithmetic (`+` `-` `*` `/` `%`), comparison (`==` `!=` `<` `>` `<=` `>=`), bitwise (`&` `^` `<<` `>>`), unary (`!` `~`). Automatic pair synthesis for `==`/`!=`, `<`/`>`, `<=`/`>=`. |
 | **Subscripts** | C# indexers (`this[key]`) | |
 | **Inout parameters** | `ref` parameters | |
-| **Closures** | `Action<T>` / `Func<T>` | `@escaping`, `@convention(c)`, async, and throwing closures. Primitive, frozen struct, and complex enum args via Cdecl expansion. |
+| **Deprecation** | `[Obsolete]` attribute | Swift `@available(*, deprecated)` types and members emit C# `[Obsolete("...")]`. |
+| **Unicode identifiers** | Escaped C# identifiers | Swift types and functions with Unicode names are projected correctly. |
+| **Closures** | `Action<T>` / `Func<T>` | `@escaping`, `@convention(c)`, async, and throwing closures. Primitive, frozen struct, and complex enum args via Cdecl expansion. Non-primitive return types (String, Optional, arrays, classes) supported. |
 | **Tuples** | `ValueTuple` | 1–7 elements. Named elements preserved. |
 
 ## Type Conversions
@@ -100,6 +102,7 @@ obj.OnComplete((count, success) => {
 
 - **`@convention(c)` closures** — direct Cdecl mapping
 - **`@escaping` closures with primitive, frozen struct, class, String, and complex enum args** — Cdecl expansion via `@_cdecl` wrappers
+- **Non-primitive return types** — closures returning `String`, `Optional<String>`, arrays, and class instances via indirect return buffer
 - **Async and throwing closures** — callback-based bridging
 
 ## Enum Support
@@ -168,9 +171,9 @@ Five libraries have dedicated iOS Simulator test apps with end-to-end runtime va
 | **BlinkID UX** (scanning UI) | 21 | UX overlay, delegate callbacks, view integration |
 | **Stripe** (payments) | 16 | Payment intent, SDK configuration, API types |
 
-The generator also includes over 1,000 runtime tests in its own test framework (966 passing, 45 skipped), exercising the full interop surface — classes, structs, enums, protocols, closures, async, tuples, generics, SwiftUI bridging, and ownership lifecycle.
+The generator also includes over 1,000 runtime tests in its own test framework (~1,000 passing, ~60 skipped), exercising the full interop surface — classes, structs, enums, protocols, closures, async, tuples, generics, SwiftUI bridging, cross-module dependencies, and ownership lifecycle.
 
-Skipped members are primarily exotic patterns: existential arguments in bound generics, Combine publishers, unsatisfied generic constraints, and compound assignment operators with no C# equivalent. The binding report (`binding-report.json`) documents exactly which members are skipped and why.
+Skipped members are primarily exotic patterns: existential arguments in bound generics, Combine publishers, unsatisfied generic constraints, and compound assignment operators with no C# equivalent. The binding report (`binding-report.json`) documents exactly which members are skipped and why, broken down by member kind (methods, properties, operators, subscripts). The generated C# also includes inline `// Unsupported: {reason}` comments at each skip point.
 
 ---
 

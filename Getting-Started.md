@@ -313,6 +313,10 @@ The report helps you understand coverage gaps and decide if manual Swift wrapper
 
 ---
 
+## Upgrading
+
+Already have Swift Bindings installed? See the **[Upgrading guide](Upgrading)** for how to update to a new version.
+
 ## Next Steps
 
 - **[Supported Features](Supported-Features)** — Full list of what Swift features are covered
