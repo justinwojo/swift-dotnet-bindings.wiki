@@ -6,11 +6,16 @@
 
 Swift Bindings generates C# bindings from compiled Swift (or Objective-C) frameworks, so you can call native Apple libraries from .NET apps — without writing any interop code by hand. See [Home](Home) for the full overview.
 
-### Are there pre-built packages I can just install?
+### Are there any published library samples?
 
-Yes! The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo provides ready-to-use NuGet packages for popular libraries — Nuke, Lottie, BlinkID, Stripe, and more. Just install with `dotnet add package SwiftBindings.Nuke` and start using them immediately — no generator, no xcframework, no Swift knowledge needed.
+Yes! The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo provides ready-to-use NuGet packages for popular libraries, with more to come:
 
-If your library isn't available as a pre-built package, follow the [Getting Started](Getting-Started) guide to generate your own binding.
+- **[SwiftBindings.Nuke](https://www.nuget.org/packages/SwiftBindings.Nuke/)** — async image loading ([Nuke](https://github.com/kean/Nuke))
+- **[SwiftBindings.Lottie](https://www.nuget.org/packages/SwiftBindings.Lottie/)** — animation playback ([Lottie](https://github.com/airbnb/lottie-ios))
+
+Just install with `dotnet add package SwiftBindings.Nuke` and start using them immediately — no generator, no xcframework, no Swift knowledge needed. There's also a [sample .NET for iOS app](https://github.com/justinwojo/swift-dotnet-packages/tree/main/samples/SwiftBindingsSamples) showing both packages in action.
+
+Follow the [Getting Started](Getting-Started) guide to generate your own binding.
 
 ### Do I need to know Swift?
 
