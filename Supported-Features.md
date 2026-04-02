@@ -44,6 +44,10 @@ Method signatures are automatically converted to idiomatic C# types:
 | `URL` | `NSUrl` | Foundation type |
 | `Date` | `DateTimeOffset` | .NET date type |
 | `UUID` | `Guid` | .NET GUID |
+| `Set<T>` | `IReadOnlySet<T>` (return) / `IEnumerable<T>` (param) | .NET collection interfaces |
+| `Dictionary<K,V>` | `IReadOnlyDictionary<K,V>` (return) / `IEnumerable<KeyValuePair<K,V>>` (param) | .NET collection interfaces |
+| `Data` | `byte[]` | Foundation binary data |
+| `Decimal` | `decimal` | Foundation decimal type |
 | `UnsafePointer<T>`, `OpaquePointer` | `IntPtr` | All Swift pointer types |
 
 > Both properties and methods use idiomatic C# types. Marshalling between Swift and C# types (`SwiftString` ↔ `string`, `SwiftArray<T>` ↔ `IReadOnlyList<T>`) is handled automatically in the getter/setter/method bodies.
@@ -159,7 +163,7 @@ The generator auto-detects pure ObjC frameworks and runs the ObjC pipeline, emit
 
 ## Real-World Coverage
 
-The generator produces 0 errors across **46 production libraries** (90 framework targets — 56 Swift, 34 ObjC) including Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, all Stripe frameworks, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the full Firebase/Google SDK family (28 ObjC targets), SDWebImage, CocoaLumberjack, MBProgressHUD, and more. All 90 targets compile successfully.
+The generator produces 0 errors across **51 production libraries** (95 framework targets — 61 Swift, 34 ObjC) including Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, all Stripe frameworks, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the full Firebase/Google SDK family (28 ObjC targets), SDWebImage, CocoaLumberjack, MBProgressHUD, and more. All 95 targets compile successfully, and all 61 Swift wrapper targets compile successfully.
 
 Five libraries have dedicated iOS Simulator test apps with end-to-end runtime validation in the [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo:
 
@@ -171,7 +175,7 @@ Five libraries have dedicated iOS Simulator test apps with end-to-end runtime va
 | **BlinkID UX** (scanning UI) | 21 | UX overlay, delegate callbacks, view integration |
 | **Stripe** (payments) | 16 | Payment intent, SDK configuration, API types |
 
-The generator also includes over 1,000 runtime tests in its own test framework (~1,000 passing, ~60 skipped), exercising the full interop surface — classes, structs, enums, protocols, closures, async, tuples, generics, SwiftUI bridging, cross-module dependencies, and ownership lifecycle.
+The generator also includes over 1,285 runtime tests (1,285 passing, 9 skipped) that run on both iOS Simulator (Mono JIT) and physical device (NativeAOT), exercising the full interop surface — classes, structs, enums, protocols, closures, async, tuples, generics, SwiftUI bridging, cross-module dependencies, and ownership lifecycle.
 
 Skipped members are primarily exotic patterns: existential arguments in bound generics, Combine publishers, unsatisfied generic constraints, and compound assignment operators with no C# equivalent. The binding report (`binding-report.json`) documents exactly which members are skipped and why, broken down by member kind (methods, properties, operators, subscripts). The generated C# also includes inline `// Unsupported: {reason}` comments at each skip point.
 

@@ -233,7 +233,7 @@ The ratio varies by library API surface. Libraries with simple, value-type-heavy
 | BlinkID (document scanning) | 6% | 89% | 5% |
 | Stripe (payments, 14 modules) | 11% | 87% | 2% |
 
-Across all 46 validated libraries (10,600+ P/Invokes): ~15% thunks, ~76% @_cdecl wrappers, ~9% direct CallConvSwift.
+Across all 51 validated libraries (10,600+ P/Invokes): ~15% thunks, ~76% @_cdecl wrappers, ~9% direct CallConvSwift.
 
 ## Project Structure
 
@@ -256,15 +256,18 @@ src/
 └── Swift.Bindings.Templates/    dotnet new template
 
 BindingTests/                    Comprehensive test library + runtime tests
-validation-libraries.json        Library validation manifest (46 libraries, 90 targets)
-scripts/                         Fetch + build infrastructure
+
+build/
+├── Build.cs                     Nuke Build targets (compile, test, validate, pack, runtime tests)
+├── validation-libraries.json    Library validation manifest (51 libraries, 95 targets)
+└── scripts/                     CI and infrastructure scripts
 ```
 
 ## History
 
 This project is a fork of Microsoft's [`dotnet/runtimelab` (feature/swift-bindings branch)](https://github.com/dotnet/runtimelab/tree/feature/swift-bindings) — an experimental effort that established the foundational architecture: the ABI parser, type database, marshaler/emitter pipeline, and the core runtime types (`SwiftString`, `SwiftSafeHandle`, `TypeMetadata`).
 
-That experiment went inactive in an early state, handling only basic classes, structs, and simple method signatures. This fork extends the generator through 70+ phases of development — adding protocols, generics, closures, async/await, enums with associated values, SwiftUI bridging, protocol extensions, witness table dispatch, and much more.
+That experiment went inactive in an early state, handling only basic classes, structs, and simple method signatures. This fork extends the generator through 800+ commits — adding protocols, generics, closures, async/await, enums with associated values, SwiftUI bridging, protocol extensions, witness table dispatch, native ARM64 thunks, NativeAOT device support, and much more.
 
 ---
 

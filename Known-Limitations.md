@@ -1,6 +1,6 @@
 # Known Limitations
 
-This is preview-quality software. The generator has been validated against 46 real-world libraries (90 framework targets — 56 Swift, 34 Objective-C) and achieves 88–99% member coverage. NativeAOT device testing across 15 libraries shows 373/390 tests passing (14/15 libraries fully passing, 0 crashes). The sections below document what doesn't work yet and why.
+The generator has been validated against 51 real-world libraries (95 framework targets — 61 Swift, 34 Objective-C) and achieves 88–99% member coverage. The full runtime test suite (1,285 tests) passes identically on both iOS Simulator (Mono JIT) and physical device (NativeAOT). The sections below document what doesn't work yet and why.
 
 ## Platform Requirements
 
@@ -86,7 +86,7 @@ The ratio depends on the library's API surface. Simple value-type APIs have high
 | BlinkID (document scanning) | 6% | 89% | 5% |
 | Stripe (payments, 14 modules) | 11% | 87% | 2% |
 
-Across all 46 validated libraries (10,600+ P/Invokes): ~15% thunks, ~76% @_cdecl wrappers, ~9% direct CallConvSwift. The `CallConvSwift` in the runtime itself (VWT operations, metadata accessors, ARC helpers) is separate and not counted here.
+Across all 51 validated libraries (10,600+ P/Invokes): ~15% thunks, ~76% @_cdecl wrappers, ~9% direct CallConvSwift. The `CallConvSwift` in the runtime itself (VWT operations, metadata accessors, ARC helpers) is separate and not counted here.
 
 ## Unsupported Swift Patterns
 

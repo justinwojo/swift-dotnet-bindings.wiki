@@ -18,10 +18,10 @@ Open each binding project's `.csproj` and update the SDK version:
 
 ```xml
 <!-- Before -->
-<Project Sdk="SwiftBindings.Sdk/0.1.0">
+<Project Sdk="SwiftBindings.Sdk/0.4.0">
 
 <!-- After -->
-<Project Sdk="SwiftBindings.Sdk/0.2.0">
+<Project Sdk="SwiftBindings.Sdk/0.5.0">
 ```
 
 The SDK automatically references the matching version of `SwiftBindings.Runtime`, so updating the SDK version is all you need — the runtime updates automatically.

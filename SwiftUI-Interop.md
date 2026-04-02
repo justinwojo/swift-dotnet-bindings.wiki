@@ -41,10 +41,15 @@ View initializer parameters are automatically bridged:
 |----------------|---------|---------|
 | Primitives | `Int`, `Bool`, `Double`, `Float` | Fully supported |
 | String | `String` | Fully supported |
-| Closures | `() -> Void`, `(Int, String) -> Bool` | Up to 4 params; primitive, String, and class args; primitive, String, and class returns |
-| Enums | Enum types with raw values | Via raw value conversion |
+| Closures | `() -> Void`, `(Int, String) -> Bool` | Up to 4 params; primitive, String, class, and struct/enum args; primitive, String, and class returns |
+| Result closures | `(Result<T, E>) -> Void` | Decomposed to two callbacks: `onSuccess(T)` + `onError(E)`. T and E must be individually supported types |
+| Enums (raw value) | `enum Direction: Int` | Via raw value conversion |
+| Enums (associated values) | `enum Action { case bold }` | Via opaque pointer (same ABI as non-frozen structs) |
 | Classes | Reference types | Via opaque pointer |
 | Structs | Non-frozen and frozen-with-memory structs | Via opaque pointer with `.pointee` reconstruction |
+| Binding<T> | `Binding<Bool>`, `Binding<Int>` | Primitive, String, and raw-value enum inner types; updates via `@Published` state |
+| Array<T> | `[Int]`, `[MyEnum]` | Primitive and raw-value enum elements; passed as pointer + count |
+| Image | `SwiftUI.Image` | Bridged as String (SF Symbol name); wrapper constructs `Image(systemName:)` |
 | Optionals | `Optional<T>` for all above types | Fully supported |
 
 ## Generic Views
@@ -184,7 +189,10 @@ PresentViewController(nativeVC, animated: true, completionHandler: null);
 - **Implementing the `View` protocol from C#** — no C# types conforming to `SwiftUI.View`
 - **`@Environment`** — environment values stay in Swift
 - **`@ViewBuilder` closures** — no SwiftUI view-building closures from C# (generic View-constrained params are substituted with `EmptyView`)
-- **Reactive bindings** — no Combine ↔ `INotifyPropertyChanged` bridge
+- **Reactive bindings** — no Combine ↔ `INotifyPropertyChanged` bridge (note: `Binding<T>` for primitives/strings/enums is supported via `@Published` state)
+- **`WritableKeyPath` params** — views using KeyPath-based property access (e.g., some SwiftUI Picker/Toggle patterns)
+- **Existential protocols in closures** — closures taking `any Protocol` params (e.g., `(any RichTextViewComponent) -> Void`)
+- **Existential protocol composition** — params like `any ProtocolA & ProtocolB`
 - **Frozen blittable struct params** — C# value types needing pinning (e.g., `CGPoint`)
 - **Generic views with unknown constraints** — `<T: Identifiable>`, custom protocols (template fallback; well-known constraints like Hashable/Numeric are resolved)
 

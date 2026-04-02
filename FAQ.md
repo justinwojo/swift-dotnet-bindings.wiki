@@ -8,9 +8,9 @@ Swift Bindings generates C# bindings from compiled Swift (or Objective-C) framew
 
 ### Are there pre-built packages I can just install?
 
-Coming soon. The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo will provide ready-to-use NuGet packages for popular libraries — Nuke, Lottie, BlinkID, Stripe, and more. Once available, you'll be able to install with `dotnet add package SwiftBindings.Nuke` and start using them immediately — no generator, no xcframework, no Swift knowledge needed.
+Yes! The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo provides ready-to-use NuGet packages for popular libraries — Nuke, Lottie, BlinkID, Stripe, and more. Just install with `dotnet add package SwiftBindings.Nuke` and start using them immediately — no generator, no xcframework, no Swift knowledge needed.
 
-In the meantime, follow the [Getting Started](Getting-Started) guide to generate your own binding.
+If your library isn't available as a pre-built package, follow the [Getting Started](Getting-Started) guide to generate your own binding.
 
 ### Do I need to know Swift?
 

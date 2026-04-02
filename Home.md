@@ -48,7 +48,7 @@ The generator covers the full breadth of Swift's type system:
 
 ## Validated Against Real Libraries
 
-The compile gate passes for all 90 targets across 46 libraries (56 Swift, 34 ObjC) — including Alamofire, Nuke, Kingfisher, Lottie, CryptoSwift, all Stripe frameworks, GRDB, RxSwift, BlinkID, Realm (ObjC), Stripe3DS2 (ObjC), the full Firebase/Google SDK family (28 ObjC targets), SDWebImage, CocoaLumberjack, and more. See [Supported Features](Supported-Features) for details.
+The compile gate passes for all 95 targets across 51 libraries (61 Swift, 34 ObjC) — including Alamofire, Nuke, Kingfisher, Lottie, CryptoSwift, all Stripe frameworks, GRDB, RxSwift, BlinkID, Realm (ObjC), Stripe3DS2 (ObjC), the full Firebase/Google SDK family (28 ObjC targets), SDWebImage, CocoaLumberjack, and more. See [Supported Features](Supported-Features) for details.
 
 This project is a fork of Microsoft's [`dotnet/runtimelab` (feature/swift-bindings branch)](https://github.com/dotnet/runtimelab/tree/feature/swift-bindings), substantially extended with protocols, generics, closures, async, SwiftUI bridging, and more. See [Architecture](Architecture) for the full history.
 

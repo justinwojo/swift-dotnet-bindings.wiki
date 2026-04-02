@@ -6,7 +6,7 @@ This guide covers deploying .NET applications that use Swift bindings with Nativ
 
 NativeAOT produces ahead-of-time compiled native code, providing the best runtime experience for Swift interop:
 
-1. **No JIT limitations** — the small percentage of P/Invokes that fall back to direct `CallConvSwift` (where no @_cdecl wrapper or native thunk is available) work correctly on NativeAOT but may crash Mono's JIT in certain frame types
+1. **No JIT limitations** — the small percentage of P/Invokes that fall back to direct `CallConvSwift` (where no @_cdecl wrapper or native thunk is available) work correctly on NativeAOT but may encounter Mono JIT limitations in certain frame types
 2. **Full AOT compilation** — no JIT compilation overhead, deterministic startup, no finalizer-thread JIT issues
 3. **Compact binaries** — NativeAOT produces small native binaries (~2 MB for a test app)
 
