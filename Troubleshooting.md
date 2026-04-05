@@ -182,6 +182,32 @@ Some libraries have public APIs that use `@usableFromInline internal` types. The
 
 ---
 
+## Linker Errors When Consuming Bindings
+
+### `IL7000` / `MT4116` / `NETSDK1144` — Linker or registrar failure in consuming app
+
+```
+ILLINK : error MT4116: Could not register the assembly 'MyLibrary': System.ArgumentNullException: Value cannot be null.
+ILLink : iOS error IL7000: An error occurred while executing the custom linker steps.
+NETSDK1144: Optimizing assemblies for size failed.
+```
+
+This usually means the consuming app references the binding DLL directly (`<Reference>` with a `<HintPath>`) instead of using `<PackageReference>` or `<ProjectReference>`. A bare DLL reference copies only the managed assembly — the native xcframeworks and MSBuild `.targets` files that bundle them into the app are missing, so the linker fails.
+
+**Fix:** Replace the `<Reference>` with one of:
+
+```xml
+<!-- NuGet package (after dotnet pack) -->
+<PackageReference Include="MyLibrary.Swift.iOS" Version="1.0.0" />
+
+<!-- Or project reference (local development) -->
+<ProjectReference Include="../MyLibrary.Swift.iOS/MyLibrary.Swift.iOS.csproj" />
+```
+
+Both approaches automatically include the native frameworks and consumer `.targets` files. See [Consume in your app](Getting-Started#5-consume-in-your-app) in Getting Started.
+
+---
+
 ## Build Errors in Generated Code
 
 ### Missing type references (dependency frameworks)

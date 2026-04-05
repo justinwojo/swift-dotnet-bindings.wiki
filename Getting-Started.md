@@ -100,9 +100,31 @@ Produces a NuGet package (e.g., `MyLibrary.Swift.iOS.1.0.0.nupkg`) that any .NET
 
 ### 5. Consume in your app
 
+There are two ways to reference a binding project from your app:
+
+**Option A: NuGet package** (recommended for distribution)
+
+```bash
+dotnet pack   # in the binding project
+```
+
+Then in your consuming app:
+
 ```xml
 <PackageReference Include="MyLibrary.Swift.iOS" Version="1.0.0" />
 ```
+
+**Option B: Project reference** (recommended for local development)
+
+If the binding project and your app are in the same solution (or on the same machine):
+
+```xml
+<ProjectReference Include="../MyLibrary.Swift.iOS/MyLibrary.Swift.iOS.csproj" />
+```
+
+Both approaches automatically bundle the native xcframeworks into your app and configure diagnostic suppression — no manual `NativeReference` items needed. The consumer doesn't need the Swift Bindings SDK, the generator, or any Swift knowledge.
+
+> **Important:** Do not use a bare `<Reference>` to the binding DLL (e.g., `<Reference Include="MyLibrary"><HintPath>...MyLibrary.dll</HintPath></Reference>`). This copies only the managed assembly without the native frameworks or MSBuild targets, causing linker errors at build time (`IL7000`, `MT4116`). Always use `<PackageReference>` or `<ProjectReference>`.
 
 ```csharp
 using MyLibrary;
@@ -121,8 +143,6 @@ using (new SwiftDisposeScope())
     }
 }
 ```
-
-The consumer doesn't need the Swift Bindings SDK, the generator, or any Swift knowledge. They just reference the NuGet package. It includes MSBuild targets that automatically bundle the native frameworks into the app and configure diagnostic suppression — no manual `NativeReference` items needed.
 
 > **Ownership tip:** Swift class instances have GC-safe finalizers — no explicit disposal needed for typical usage. For batch operations or struct bindings, use `SwiftDisposeScope` or `using`. See [Ownership](Ownership) for details.
 
