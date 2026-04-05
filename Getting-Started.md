@@ -128,23 +128,12 @@ Both approaches automatically bundle the native xcframeworks into your app and c
 
 ```csharp
 using MyLibrary;
-using Swift.Runtime;
 
-// Simple usage — Swift classes work like any .NET class
-var result = MyClass.DoSomething();
-
-// Batch operations — use SwiftDisposeScope for efficient cleanup
-using (new SwiftDisposeScope())
-{
-    foreach (var item in items)
-    {
-        var processed = MyClass.Process(item);
-        // All objects disposed automatically at scope exit
-    }
-}
+var obj = new MyClass();
+var result = obj.DoSomething();
 ```
 
-> **Ownership tip:** Swift class instances have GC-safe finalizers — no explicit disposal needed for typical usage. For batch operations or struct bindings, use `SwiftDisposeScope` or `using`. See [Ownership](Ownership) for details.
+> **Ownership:** Memory management is handled automatically in most cases. See [Ownership](Ownership) for details.
 
 > **Multi-platform note:** Each binding package targets a single platform (iOS, macOS, etc.). If you need to support multiple platforms from the same library, create one binding project per platform — e.g., `MyLibrary.Swift.iOS` and `MyLibrary.Swift.macOS`. The xcframework must contain slices for each target platform.
 
