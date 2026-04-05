@@ -56,7 +56,7 @@ This creates a minimal project:
 cp -r ~/Downloads/MyLibrary.xcframework ./MyLibrary.Swift.iOS/
 ```
 
-The SDK auto-discovers `*.xcframework` files in the project directory. For a non-standard path, declare it explicitly:
+The SDK auto-discovers `*.xcframework` files in the project directory (both Swift and ObjC frameworks). For a non-standard path, declare it explicitly:
 
 ```xml
 <ItemGroup>
