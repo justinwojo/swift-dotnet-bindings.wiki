@@ -204,7 +204,7 @@ This usually means the consuming app references the binding DLL directly (`<Refe
 <ProjectReference Include="../MyLibrary.Swift.iOS/MyLibrary.Swift.iOS.csproj" />
 ```
 
-Both approaches automatically include the native frameworks and consumer `.targets` files. See [Consume in your app](Getting-Started#5-consume-in-your-app) in Getting Started.
+Both approaches automatically include the native frameworks and consumer `.targets` files. See [Package and consume](Getting-Started#4-package-and-consume) in Getting Started.
 
 ---
 

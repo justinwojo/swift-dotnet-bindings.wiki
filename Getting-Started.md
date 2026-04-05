@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- **macOS** with **[Xcode 26](https://developer.apple.com/xcode/)** or later installed (required for Apple platform tooling)
+- **macOS** with **[Xcode 26](https://developer.apple.com/xcode/)** or later
 - **.NET 10 SDK** with the workload for your target platform:
   ```bash
   dotnet workload install ios           # iOS
@@ -12,16 +12,9 @@
   dotnet workload install maccatalyst   # Mac Catalyst
   dotnet workload install tvos          # tvOS
   ```
-- A compiled framework (`.xcframework`) you want to bind — either Swift or Objective-C:
-  - Must be a **dynamic** framework (not a static `.a` archive)
-  - **Swift frameworks** must be built with **`BUILD_LIBRARY_FOR_DISTRIBUTION=YES`** (library evolution enabled). This flag tells the Swift compiler to emit stable ABI metadata (`.swiftinterface` files) that the generator needs. Without it, the generator will produce empty output or crash. Most well-maintained open-source libraries and vendor SDKs already build with this flag. See [Troubleshooting](Troubleshooting#generator-crash-or-emptyincomplete-output) if your xcframework wasn't built this way.
-  - **ObjC frameworks** have no additional requirements — the generator uses `clang -ast-dump=json` to parse public headers directly.
-
-  The framework type is auto-detected. No flags needed — drop any xcframework and the correct pipeline runs.
+- A compiled **dynamic** `.xcframework` (Swift or Objective-C). Swift frameworks must be built with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. See [Troubleshooting](Troubleshooting#generator-crash-or-emptyincomplete-output) if you're unsure. ObjC frameworks work as-is. The framework type is auto-detected — no flags needed.
 
 ## Install the tooling
-
-Install the project template (which includes the MSBuild SDK reference):
 
 ```bash
 dotnet new install SwiftBindings.Templates
@@ -29,51 +22,45 @@ dotnet new install SwiftBindings.Templates
 
 ---
 
-## Create a Binding (MSBuild SDK)
+## Quick Start (MSBuild SDK)
 
-The recommended workflow uses the Swift Bindings MSBuild SDK. Your `.xcframework` goes in, a NuGet package comes out.
+Your `.xcframework` goes in, a NuGet package comes out.
 
 ### 1. Create a binding project
 
 ```bash
-# iOS (default)
 dotnet new swift-binding -n MyLibrary.Swift.iOS
+```
 
-# macOS
+Other platforms:
+
+```bash
 dotnet new swift-binding -n MyLibrary.Swift.macOS --platform macos
-
-# Mac Catalyst
 dotnet new swift-binding -n MyLibrary.Swift.MacCatalyst --platform maccatalyst
-
-# tvOS
 dotnet new swift-binding -n MyLibrary.Swift.tvOS --platform tvos
 ```
 
-This creates a project file that looks like:
+This creates a minimal project:
 
 ```xml
 <Project Sdk="SwiftBindings.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-ios</TargetFramework>  <!-- or net10.0-macos, net10.0-maccatalyst, net10.0-tvos -->
+    <TargetFramework>net10.0-ios</TargetFramework>
   </PropertyGroup>
 </Project>
 ```
 
-The SDK auto-detects the target platform from the TFM — no additional configuration needed.
-
 ### 2. Add your xcframework
-
-Copy the `.xcframework` into the project directory:
 
 ```bash
 cp -r ~/Downloads/MyLibrary.xcframework ./MyLibrary.Swift.iOS/
 ```
 
-The SDK auto-discovers `*.xcframework` files in the project directory. If you have multiple frameworks or a non-standard path, declare them explicitly:
+The SDK auto-discovers `*.xcframework` files in the project directory. For a non-standard path, declare it explicitly:
 
 ```xml
 <ItemGroup>
-  <SwiftFramework Include="MyLibrary.xcframework" />
+  <SwiftFramework Include="path/to/MyLibrary.xcframework" />
 </ItemGroup>
 ```
 
@@ -84,47 +71,31 @@ cd MyLibrary.Swift.iOS
 dotnet build
 ```
 
-This automatically:
-- Extracts ABI metadata from the xcframework
-- Runs the binding generator
-- Compiles the Swift wrapper library
-- Builds the C# bindings into a DLL
+This extracts ABI metadata, generates C# bindings, compiles the Swift wrapper, and builds everything into a DLL.
 
-### 4. Package for distribution
+### 4. Package and consume
+
+Create a NuGet package:
 
 ```bash
 dotnet pack
 ```
 
-Produces a NuGet package (e.g., `MyLibrary.Swift.iOS.1.0.0.nupkg`) that any .NET iOS app can consume.
-
-### 5. Consume in your app
-
-There are two ways to reference a binding project from your app:
-
-**Option A: NuGet package** (recommended for distribution)
-
-```bash
-dotnet pack   # in the binding project
-```
-
-Then in your consuming app:
+Then reference it from your app:
 
 ```xml
 <PackageReference Include="MyLibrary.Swift.iOS" Version="1.0.0" />
 ```
 
-**Option B: Project reference** (recommended for local development)
-
-If the binding project and your app are in the same solution (or on the same machine):
+Or, for local development, use a project reference instead:
 
 ```xml
 <ProjectReference Include="../MyLibrary.Swift.iOS/MyLibrary.Swift.iOS.csproj" />
 ```
 
-Both approaches automatically bundle the native xcframeworks into your app and configure diagnostic suppression — no manual `NativeReference` items needed. The consumer doesn't need the Swift Bindings SDK, the generator, or any Swift knowledge.
+Both approaches bundle the native xcframeworks into your app automatically. The consumer doesn't need the Swift Bindings SDK or any Swift knowledge.
 
-> **Important:** Do not use a bare `<Reference>` to the binding DLL (e.g., `<Reference Include="MyLibrary"><HintPath>...MyLibrary.dll</HintPath></Reference>`). This copies only the managed assembly without the native frameworks or MSBuild targets, causing linker errors at build time (`IL7000`, `MT4116`). Always use `<PackageReference>` or `<ProjectReference>`.
+> **Do not** use a bare `<Reference>` to the binding DLL — this copies only the managed assembly without the native frameworks, causing linker errors (`IL7000`, `MT4116`). Always use `<PackageReference>` or `<ProjectReference>`. See [Troubleshooting](Troubleshooting#linker-errors-when-consuming-bindings).
 
 ```csharp
 using MyLibrary;
@@ -135,17 +106,15 @@ var result = obj.DoSomething();
 
 > **Ownership:** Memory management is handled automatically in most cases. See [Ownership](Ownership) for details.
 
-> **Multi-platform note:** Each binding package targets a single platform (iOS, macOS, etc.). If you need to support multiple platforms from the same library, create one binding project per platform — e.g., `MyLibrary.Swift.iOS` and `MyLibrary.Swift.macOS`. The xcframework must contain slices for each target platform.
+> **Multi-platform:** Each binding package targets a single platform. For multiple platforms from the same library, create one binding project per platform (e.g., `MyLibrary.Swift.iOS` and `MyLibrary.Swift.macOS`).
 
 ---
 
 ## Framework Dependencies
 
-If your Swift library imports another Swift framework, you need to provide the dependency so the Swift wrapper can compile.
+If your Swift library imports another Swift framework, provide the dependency so the Swift wrapper can compile.
 
-### Option 1: `<ProjectReference>` (multi-project solutions)
-
-For multi-product vendors like Stripe where you're binding several frameworks in the same solution, use standard `<ProjectReference>`. The SDK automatically resolves dependency xcframework search paths during wrapper compilation:
+### Option 1: `<ProjectReference>` (same solution)
 
 ```xml
 <ItemGroup>
@@ -153,9 +122,11 @@ For multi-product vendors like Stripe where you're binding several frameworks in
 </ItemGroup>
 ```
 
-### Option 2: `<SwiftFrameworkDependency>` (external dependencies)
+The SDK automatically resolves dependency xcframework search paths — no manual configuration needed.
 
-For dependencies that are pre-built xcframeworks (not sibling projects):
+### Option 2: `<SwiftFrameworkDependency>` (external)
+
+For pre-built xcframeworks that aren't sibling projects:
 
 ```xml
 <ItemGroup>
@@ -165,27 +136,21 @@ For dependencies that are pre-built xcframeworks (not sibling projects):
 </ItemGroup>
 ```
 
-Each `<SwiftFrameworkDependency>` item:
-- Adds a `-F` search path for Swift wrapper compilation
-- Adds a `<PackageReference>` in the NuGet package for consumers
-
-Both `PackageId` and `PackageVersion` are required for NuGet packaging (the build will warn if missing).
+This adds a `-F` search path for wrapper compilation and a `<PackageReference>` in the NuGet package for consumers. Both `PackageId` and `PackageVersion` are required for packaging.
 
 ---
 
-## Create a Binding (CLI)
+## CLI Usage (Advanced)
 
-If you prefer direct control or want to integrate into a custom build pipeline, you can run the generator as a CLI tool. This requires cloning the repository.
+> Most users should use the MSBuild SDK above. The CLI is for custom build pipelines or one-off generation. It requires cloning the [repository](https://github.com/justinwojo/swift-dotnet-bindings).
 
-### From an xcframework (recommended)
+### From an xcframework
 
 ```bash
 dotnet run --project src/Swift.Bindings/src -- \
   --xcframework MyLibrary.xcframework \
   -o output/
 ```
-
-This resolves all inputs automatically (ABI JSON, dylib, TBD, swiftinterface) and generates all output files.
 
 ### From individual files
 
@@ -204,24 +169,20 @@ dotnet run --project src/Swift.Bindings/src -- \
 | File | Purpose |
 |------|---------|
 | `{Module}.cs` | C# bindings (P/Invoke declarations, type wrappers) |
-| `{Module}.swift` | Swift wrapper functions (async, protocol dispatch, etc.) |
-| `{Module}SwiftBindings.xcframework/` | Compiled Swift wrapper (xcframework mode) |
-| `{Module}.SwiftUIBridge.cs` + `.swift` | SwiftUI bridge (when views are detected) |
+| `{Module}.swift` | Swift wrapper (async, protocol dispatch, etc.) |
+| `{Module}SwiftBindings.xcframework/` | Compiled Swift wrapper |
+| `{Module}.SwiftUIBridge.cs` + `.swift` | SwiftUI bridge (if views detected) |
+| `{Module}.Swift.{Platform}.csproj` + `.targets` | Ready-to-build project and NuGet targets |
 | `binding-report.json` | Coverage report — what was bound and what was skipped |
-| `{Module}.Swift.{Platform}.csproj` + `.targets` | Ready-to-build project and NuGet consumer targets (xcframework mode) |
-| `binding-metadata.json` + `.props` | Extracted framework metadata |
-| `{Module}Database.xml` | Module type database for cross-module resolution |
-| `dependency-manifest.json` | Detected framework dependencies and resolution status |
 
-**ObjC frameworks** (auto-detected — no flags needed):
+**ObjC frameworks** (auto-detected):
 
 | File | Purpose |
 |------|---------|
 | `ApiDefinition.cs` | Binding interface definitions (`[BaseType]`, `[Export]`, `[Protocol]`) |
 | `StructsAndEnums.cs` | Enums, structs, constants, C functions |
 | `BgenDelegates.cs` | Block-based callback delegate definitions |
-| `{Module}.ObjC.{Platform}.csproj` | Ready-to-build binding project (`<IsBindingProject>true`) |
-| `binding-metadata.props` | Extracted framework metadata |
+| `{Module}.ObjC.{Platform}.csproj` | Ready-to-build binding project |
 
 See [Customization](Customization) for the full set of CLI options.
 
@@ -229,44 +190,32 @@ See [Customization](Customization) for the full set of CLI options.
 
 ## Building an xcframework from SPM
 
-Many Swift libraries are distributed as Swift Package Manager packages (source code + `Package.swift`) rather than prebuilt xcframeworks. To bind one of these, you first need to build it into an xcframework.
-
-### Using spm-to-xcframework (recommended)
-
-The [spm-to-xcframework](https://github.com/justinwojo/spm-to-xcframework) CLI tool automates the entire process — resolving dependencies, building for all target platforms, and producing a correctly configured xcframework with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`:
+Many Swift libraries are distributed as SPM packages rather than prebuilt xcframeworks. Use [spm-to-xcframework](https://github.com/justinwojo/spm-to-xcframework) to build them:
 
 ```bash
-# Install
 git clone https://github.com/justinwojo/spm-to-xcframework.git
 cd spm-to-xcframework
 
-# Build from a Package.swift URL
+# From a GitHub URL
 swift run spm-to-xcframework --url https://github.com/kean/Nuke --version 12.7.3
 
-# Build from a local Package.swift
+# From a local package
 swift run spm-to-xcframework --path /path/to/package
 ```
 
-The output xcframework is ready to use with Swift Bindings — no additional configuration needed.
+The output xcframework is ready to use with Swift Bindings.
 
-### Using Xcode manually
+<details>
+<summary>Manual Xcode approach</summary>
 
-If you prefer manual control:
-
-1. Open or create an Xcode project/workspace that depends on the SPM package
-2. Build for your target platform(s):
+1. Build for your target platform(s):
    ```bash
-   # iOS (device + simulator)
    xcodebuild archive -scheme MyLibrary -destination "generic/platform=iOS" \
      -archivePath ./build/ios SKIP_INSTALL=NO BUILD_LIBRARY_FOR_DISTRIBUTION=YES
    xcodebuild archive -scheme MyLibrary -destination "generic/platform=iOS Simulator" \
      -archivePath ./build/sim SKIP_INSTALL=NO BUILD_LIBRARY_FOR_DISTRIBUTION=YES
-
-   # macOS
-   xcodebuild archive -scheme MyLibrary -destination "generic/platform=macOS" \
-     -archivePath ./build/macos SKIP_INSTALL=NO BUILD_LIBRARY_FOR_DISTRIBUTION=YES
    ```
-3. Create the xcframework (include all slices you built):
+2. Create the xcframework:
    ```bash
    xcodebuild -create-xcframework \
      -framework ./build/ios.xcarchive/Products/Library/Frameworks/MyLibrary.framework \
@@ -274,17 +223,17 @@ If you prefer manual control:
      -output MyLibrary.xcframework
    ```
 
-> **Important:** `BUILD_LIBRARY_FOR_DISTRIBUTION=YES` is required — it enables library evolution mode, which produces the stable ABI metadata the generator needs. Without it, the generator will fail or produce incomplete bindings.
+`BUILD_LIBRARY_FOR_DISTRIBUTION=YES` is required. The framework must be dynamic (not a static `.a` archive).
 
-> **Note:** The framework must be built as a **dynamic** library. Static libraries (`.a` archives) are not supported.
+</details>
 
 Direct SPM integration (`<SwiftPackage>` items) is planned for a future release.
 
 ---
 
-## Understanding the Binding Report
+## Binding Report
 
-Every generator run produces a `binding-report.json` that tells you exactly what was bound and what was skipped:
+Every generator run produces a `binding-report.json` showing what was bound and what was skipped:
 
 ```json
 {
@@ -298,38 +247,18 @@ Every generator run produces a `binding-report.json` that tells you exactly what
 }
 ```
 
-Skipped members include a reason and a recommended workaround:
-
-| Skip Reason | Meaning |
-|-------------|---------|
-| `UnsupportedSignature` | Parameter or return type the generator can't handle yet |
-| `UnsupportedType` | Type uses an unsupported Swift pattern |
-| `AnyTypeFallback` | Type couldn't be resolved (falls back to `object`) |
-| `UnsupportedClosure` | Closure with unsupported argument types |
-| `UnsupportedExistential` | Existential type the generator can't project |
-| `UnsatisfiedGenericConstraint` | Generic type argument can't satisfy C# constraints |
-| `AsyncProperty` | Async computed property (not yet supported) |
-| `StaticProtocolMember` | Static protocol members can't be dispatched through witness tables |
-| `DuplicateSignature` | Another member already emitted with the same C# signature |
-| `SwiftUIView` | SwiftUI View (handled by the bridge, not normal binding) |
-| `SwiftUIConstraint` | Generic View type parameter (can't be bound) |
-| `SynthesizedCodable` | Codable protocol members (`encode`/`init(from:)`) pruned for cleaner API |
-| `UnsupportedAsyncStream` | AsyncStream/AsyncSequence types can't be projected |
-| `UnderscorePrefixInternal` | Underscore-prefixed type/member treated as internal |
-| `ExtensionDefault` | Extension method providing a default implementation (pruned) |
-
-The report helps you understand coverage gaps and decide if manual Swift wrappers are needed for any skipped APIs.
+Skipped members include a reason (e.g., `UnsupportedSignature`, `UnsupportedClosure`, `AnyTypeFallback`). The report helps you understand coverage gaps and decide if manual Swift wrappers are needed. See [Troubleshooting — Binding Report Analysis](Troubleshooting#binding-report-analysis) for the full list of skip reasons.
 
 ---
 
 ## Upgrading
 
-Already have Swift Bindings installed? See the **[Upgrading guide](Upgrading)** for how to update to a new version.
+Already have Swift Bindings installed? See the **[Upgrading guide](Upgrading)**.
 
 ## Next Steps
 
-- **[Supported Features](Supported-Features)** — Full list of what Swift features are covered
+- **[Supported Features](Supported-Features)** — What Swift features are covered
 - **[Customization](Customization)** — CLI options, MSBuild properties, namespace control
-- **[SwiftUI Interop](SwiftUI-Interop)** — SwiftUI bridge usage, bridge hints, async views
-- **[Troubleshooting](Troubleshooting)** — Common errors and how to fix them
+- **[SwiftUI Interop](SwiftUI-Interop)** — SwiftUI bridge usage and bridge hints
+- **[Troubleshooting](Troubleshooting)** — Common errors and fixes
 - **[Known Limitations](Known-Limitations)** — Platform constraints and workarounds
