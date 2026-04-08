@@ -27,7 +27,7 @@ public partial class ImagePipeline : ISwiftObject, IDisposable
 }
 ```
 
-Classes use `SafeHandle`-based ARC. `retain` on creation, `release` on `Dispose()`. Always use `using` declarations — see [Ownership](Ownership).
+Classes use `SafeHandle`-based ARC. `retain` on creation, `release` on `Dispose()` *and* on the GC finalizer — so disposal is **optional**. Use `using` when you want deterministic cleanup of scarce resources (file handles, caches), the same reason you'd use `using` on a `FileStream`. See [Ownership](Ownership).
 
 ---
 
@@ -127,26 +127,33 @@ public partial class Result<T> : ISwiftObject, IDisposable
 
 ### Raw representable enums
 
+Frozen raw-value enums (both `Int` and `String`) project as C# `enum` value types. `String` raw-value enums get a pair of helpers (`ToRawValue`/`FromRawValue`) that bridge to and from the underlying string values:
+
 ```swift
 // Swift
-public enum LogLevel: String {
+@frozen public enum LogLevel: String {
     case debug, info, warning, error
 }
 ```
 
 ```csharp
 // Generated C#
-public partial class LogLevel : ISwiftObject, IDisposable
+public enum LogLevel
 {
-    public static LogLevel Debug { get; }
-    public static LogLevel Info { get; }
-    public static LogLevel Warning { get; }
-    public static LogLevel Error { get; }
+    Debug,
+    Info,
+    Warning,
+    Error,
+}
 
-    public SwiftString RawValue { get; }
+public static partial class LogLevelExtensions
+{
+    public static string ToRawValue(this LogLevel self) { ... }
     public static LogLevel? FromRawValue(string rawValue) { ... }
 }
 ```
+
+`Int`-raw-value enums map directly to a C# `enum` with a `long` underlying type (matching Swift's 64-bit `Int`) and don't need the `ToRawValue`/`FromRawValue` helpers — the enum's underlying value *is* the raw value.
 
 ---
 

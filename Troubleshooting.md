@@ -43,7 +43,7 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | `SWIFTBIND021` | Dependency version placeholder | A framework dependency has a placeholder version. Set `<PackageVersion>` manually or verify the dependency xcframework's Info.plist |
 | `SWIFTBIND030` | Packing without `SwiftWrapperArchitectures=all` | Set `<SwiftWrapperArchitectures>all</SwiftWrapperArchitectures>` before running `dotnet pack` |
 | `SWIFTBIND031` | Wrapper xcframework missing device or simulator slice | Verify your source xcframework contains both device and simulator platform slices. If it only has one, rebuild the xcframework with both architectures, or set `<IsPackable>false</IsPackable>` for local-only use. |
-| `SWIFTBIND035` | Cannot resolve platform version for NuGet pack | Verify the xcframework's `Info.plist` contains version info, or set `<PackageVersion>` manually |
+| `SWIFTBIND035` | Cannot resolve platform version for NuGet pack | NuGet requires a version-qualified Apple TFM (e.g., `net10.0-ios26.0`) for `buildTransitive/` paths. Either install the platform workload (`dotnet workload install ios`) so the SDK can resolve `TargetPlatformVersion` automatically, or set a versioned TFM explicitly in `<TargetFramework>`. |
 | `SWIFTBIND040` | `SwiftFrameworkDependency` missing metadata | Add `PackageId` and `PackageVersion` metadata to each `<SwiftFrameworkDependency>` item for correct NuGet dependency propagation |
 | `SWIFTBIND050` | Swift wrapper compilation failed | Check for missing dependency frameworks. Use `<ProjectReference>` (auto-resolved), `<SwiftFrameworkDependency>`, or `--framework-dependency`. C# bindings remain valid — wrapper-dependent methods will throw `DllNotFoundException` at runtime. |
 | `SWIFTBIND051` | Wrapper compilation required but failed | The wrapper xcframework failed to compile and `SwiftWrapperRequired` is `true` (default). Constructor, destroy, and async wrappers will be unavailable at runtime. Fix the wrapper compilation error (see SWIFTBIND050), or set `<SwiftWrapperRequired>false</SwiftWrapperRequired>` to downgrade to a warning. |
@@ -67,7 +67,9 @@ These errors come from the SDK's build targets and have clear remediation steps.
 
 **Platform (SWIFTBIND010-011):** `SWIFTBIND010`: Only Apple platform TFMs are supported — the project must target `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, or `net10.0-tvos`. `SWIFTBIND011`: The consuming project's `SupportedOSPlatformVersion` is lower than the library's minimum — update it to the version shown in the warning.
 
-**Metadata (SWIFTBIND020-021, SWIFTBIND035):** Version information couldn't be extracted from the xcframework. These are warnings for `dotnet pack` — they don't affect binding generation.
+**Metadata (SWIFTBIND020-021):** Version information couldn't be extracted from the xcframework. These are warnings for `dotnet pack` — they don't affect binding generation.
+
+**Pack TFM (SWIFTBIND035):** NuGet pack requires a version-qualified Apple TFM (e.g., `net10.0-ios26.0`) so it can place files under `buildTransitive/{tfm}/`. Install the matching platform workload or specify a versioned `<TargetFramework>` explicitly. This is a hard error at pack time, not a warning.
 
 **Dependencies (SWIFTBIND040, SWIFTBIND060, SWIFTBIND070-073, SWIFTBIND080):** The library imports another Swift framework that wasn't provided. These are the most common errors for multi-framework projects. See [Framework Dependencies](#no-such-module-in-swift-wrapper) below.
 
@@ -85,11 +87,11 @@ These errors come from the generator CLI (not MSBuild) and are thrown as excepti
 
 | Code | Message | Fix |
 |------|---------|-----|
-| `SWIFTBIND101` | Static xcframework detected | Rebuild the framework as a dynamic library (`MACH_O_TYPE = mh_dylib`). [Details below.](#swiftbind101--static-xcframework-detected) |
-| `SWIFTBIND102` | No Swift module found | This may be an ObjC framework (auto-detected) or a Swift framework without library evolution. [Details below.](#swiftbind102--no-swift-module-found) |
-| `SWIFTBIND103` | swift-frontend failed to extract ABI | Ensure Xcode is installed and up to date. Check `xcode-select -p`. [Details below.](#swiftbind103--swift-frontend-failed) |
+| `SWIFTBIND101` | Static xcframework detected | Rebuild the framework as a dynamic library (`MACH_O_TYPE = mh_dylib`). [Details below.](#swiftbind101-static-xcframework-detected) |
+| `SWIFTBIND102` | No Swift module found | This may be an ObjC framework (auto-detected) or a Swift framework without library evolution. [Details below.](#swiftbind102-no-swift-module-found) |
+| `SWIFTBIND103` | swift-frontend failed to extract ABI | Ensure Xcode is installed and up to date. Check `xcode-select -p`. [Details below.](#swiftbind103-swift-frontend-failed) |
 
-### SWIFTBIND101 — "Static xcframework detected"
+### SWIFTBIND101: Static xcframework detected
 
 The generator only supports **dynamic** xcframeworks (containing `.dylib` or `.framework` bundles). Static xcframeworks (`.a` archives) are not supported.
 
@@ -97,7 +99,7 @@ The generator only supports **dynamic** xcframeworks (containing `.dylib` or `.f
 
 **If this is a vendor xcframework:** Contact the library vendor and request a dynamic framework build. If a dynamic build isn't available, see [Alternative approaches for incompatible xcframeworks](#alternative-approaches-for-incompatible-xcframeworks) below.
 
-### SWIFTBIND102 — "No Swift module found"
+### SWIFTBIND102: No Swift module found
 
 The xcframework doesn't contain a `.swiftmodule` directory. This typically means it's a pure Objective-C framework.
 
@@ -124,7 +126,7 @@ This flag enables the stable ABI metadata (`.swiftinterface` files) that the gen
 
 **If this is a vendor xcframework:** Contact the library vendor and request a build with library evolution enabled. If that isn't possible, see [Alternative approaches for incompatible xcframeworks](#alternative-approaches-for-incompatible-xcframeworks) below.
 
-### SWIFTBIND103 — "swift-frontend failed"
+### SWIFTBIND103: swift-frontend failed
 
 ABI JSON extraction failed. This usually means the `.swiftinterface` file is malformed or the Xcode toolchain version is incompatible.
 
@@ -369,7 +371,7 @@ Generated bindings use custom diagnostic IDs (via `[Obsolete]` attributes) to fl
 | `SB0002` | **Missing symbol** — P/Invoke entry point not found in the library. Will throw `EntryPointNotFoundException`. | The Swift symbol wasn't exported. May need `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. |
 | `SB0003` | **Non-dispatchable protocol member** — this member cannot be called on protocol-typed values (e.g., `any MyProtocol` in Swift). Throws `NotSupportedException` at runtime. | Use a concrete type instead. Calling this member on a concrete type that conforms to the protocol works correctly. This is a Swift ABI limitation. |
 | `SB0004` | **Empty protocol interface** — all members were skipped. Interface exists for type identity only. | Check `binding-report.json` for skip reasons. |
-| `SB1001` | **Undisposed ISwiftObject** — a local `ISwiftObject` variable is not disposed via `using` or explicit `Dispose()`. Roslyn analyzer warning. | Add a `using` declaration or call `Dispose()` when done. See [Ownership](Ownership). |
+| `SB1001` | **Undisposed ISwiftObject** — a local `ISwiftObject` variable is not disposed via `using` or explicit `Dispose()`. Roslyn analyzer **info-level** diagnostic (not a warning) — the GC finalizer handles cleanup safely on both Mono and NativeAOT. | Optional. Add a `using` declaration when you want deterministic cleanup of scarce resources (file handles, caches). See [Ownership](Ownership). |
 
 `SB0001`–`SB0004` are emitted as `[Obsolete]` attributes in generated code. `SB1001` is a Roslyn analyzer shipped with the runtime package. All IDs are scoped to Swift binding packages — suppressing them doesn't affect other warnings.
 

@@ -113,18 +113,6 @@ The generator works around this with singleton detection and `IntPtr` + manual A
 
 These are specific gaps in what the generator can represent, even for otherwise supported types:
 
-### String enum raw values
-
-Swift enums with `String` or `Int` raw values (e.g., `enum ErrorCode: Int`) generate correctly as C# enums, but the **raw values use case names instead of the actual values**. The compiled ABI JSON and `.swiftinterface` files don't include per-case raw values — they're compiled away. This means `ErrorCode.notFound` might map to `0` in C# instead of its actual Swift raw value.
-
-**Impact**: Affects libraries like GRDB (`ResultCode`) and CryptoSwift. Enum cases are usable for pattern matching but raw value comparisons may be incorrect.
-
-### `UnsafePointer<T>` parameters
-
-Swift methods that take `UnsafePointer<T>`, `UnsafeMutablePointer<T>`, or similar unsafe pointer types fall back to an opaque `object` type in C#. The generator can't project concrete pointer element types.
-
-**Impact**: Methods with pointer parameters are skipped. This is uncommon in public library APIs but appears in performance-oriented code (e.g., buffer manipulation).
-
 ### Optional protocol types in closures
 
 Closures that take or return `Optional<any Protocol>` are skipped. The runtime marshalling layer can't currently unwrap optional existential containers inside closure callbacks.
@@ -160,16 +148,16 @@ The binding report (`binding-report.json`) in the output directory documents exa
 
 Swift class instances (`SwiftClassHandle<T>`) call `swift_release` from the GC finalizer during normal garbage collection, which triggers the Swift deinitializer if the reference count drops to zero. During process exit, the release is skipped to avoid calling into a potentially torn-down Swift runtime.
 
-Swift struct instances (`SwiftSafeHandle<T>`) are destroyed via the **Value Witness Table (VWT) Destroy** function. On the explicit dispose path (user thread), VWT Destroy is called directly via the type's metadata. On the finalizer path (GC thread), a `CallConvCdecl` trampoline in `SwiftBindingsRuntime.dylib` is used instead — avoiding JIT compilation on the finalizer thread. On Mono, VWT Destroy is skipped on the finalizer thread during process exit; the managed buffer is still freed. Always use `using` or `Dispose()` for struct bindings to ensure deterministic cleanup.
+Swift struct instances (`SwiftSafeHandle<T>`) are destroyed via the **Value Witness Table (VWT) Destroy** function. On the explicit dispose path (user thread), VWT Destroy is called directly via the type's metadata. On the finalizer path (GC thread), a `CallConvCdecl` trampoline in `SwiftBindingsRuntime.dylib` is used instead — avoiding JIT compilation on the finalizer thread. On Mono, VWT Destroy is skipped on the finalizer thread during process exit; the managed buffer is still freed.
 
-For deterministic cleanup regardless of runtime, **use `using` declarations** or explicit `Dispose()` calls:
+Disposal is **never required for correctness** — the GC finalizer handles cleanup safely on both Mono and NativeAOT. Use `using` declarations or explicit `Dispose()` calls when you want **deterministic** cleanup of scarce resources (file handles, caches, network connections):
 
 ```csharp
 using var pipeline = ImagePipeline.Shared;
 // Swift deinitializer runs at scope exit via Dispose()
 ```
 
-The `SB1001` analyzer warns on undisposed `ISwiftObject` locals. Follow its guidance.
+The `SB1001` analyzer reports an **info-level** diagnostic on undisposed `ISwiftObject` locals — a gentle reminder, not a warning. Disposal is never required for correctness (the GC finalizer handles cleanup safely on both Mono and NativeAOT); use `using` only when you want deterministic cleanup of scarce resources.
 
 See [Ownership](Ownership) for the full set of boundary ownership rules.
 

@@ -11,6 +11,8 @@
 - [Upgrading](Upgrading)
 - [SwiftUI Interop](SwiftUI-Interop)
 - [Customization](Customization)
+- [Multi-Framework Libraries](Multi-Framework-Libraries)
+- [Publishing](Publishing)
 - [NativeAOT Deployment](NativeAOT-Deployment)
 
 **Reference**

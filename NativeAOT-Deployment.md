@@ -109,7 +109,7 @@ The generator uses custom diagnostic IDs instead of generic `CS0618`/`CS0619`:
 | `SB0002` | **Missing symbol** — P/Invoke entry point not exported by the library. Will throw `EntryPointNotFoundException` at runtime on any runtime. | No — always relevant |
 | `SB0003` | **Non-dispatchable protocol member** — this member cannot be called on protocol-typed values (e.g., `any MyProtocol`). Throws `NotSupportedException` at runtime. Use a concrete type instead. | No — always relevant |
 | `SB0004` | **Empty protocol interface** — all members were skipped during binding generation. The interface exists for type identity but has no callable API surface. | No — always relevant |
-| `SB1001` | **Undisposed ISwiftObject** — Roslyn analyzer warning when a local `ISwiftObject` variable isn't disposed via `using` or `Dispose()`. | No — always relevant |
+| `SB1001` | **Undisposed ISwiftObject** — Roslyn analyzer **info-level** diagnostic when a local `ISwiftObject` variable isn't disposed via `using` or `Dispose()`. The GC finalizer handles cleanup safely on both runtimes; this is a gentle reminder for deterministic cleanup of scarce resources. | No — always relevant |
 
 ### Why Custom Diagnostic IDs?
 

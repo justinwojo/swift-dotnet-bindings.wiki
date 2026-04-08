@@ -1,0 +1,292 @@
+# Publishing
+
+This guide covers packaging Swift binding projects into NuGet packages and publishing them for consumption.
+
+## Package Contents
+
+When you run `dotnet pack` on a binding project, the SDK produces a `.nupkg` containing everything consumers need:
+
+| Contents | NuGet Path | Purpose |
+|----------|-----------|---------|
+| C# bindings DLL | `lib/net10.0-ios26.0/` | Managed assembly with P/Invoke declarations and type wrappers |
+| Source xcframework | `runtimes/ios-arm64/native/MyLibrary.xcframework/` | Original Swift library (device + simulator slices) |
+| Wrapper xcframework | `runtimes/ios-arm64/native/MyLibrarySwiftBindings.xcframework/` | Compiled Swift wrapper (async, constructors, protocol dispatch) |
+| Bridge xcframework | `runtimes/ios-arm64/native/MyLibraryBridge.xcframework/` | SwiftUI bridge (only present if SwiftUI views were detected) |
+| Module database | `buildTransitive/net10.0-ios26.0/MyLibraryDatabase.xml` | Cross-module type resolution for downstream binding projects |
+| Consumer .targets | `buildTransitive/net10.0-ios26.0/MyLibrary.Swift.iOS.targets` | Injects `NativeReference` items so consumers get native frameworks automatically |
+
+The `runtimes/` RID varies by platform: `ios-arm64`, `osx-arm64`, `tvos-arm64`, or `maccatalyst-arm64`.
+
+---
+
+## Required Metadata
+
+Three properties matter for packaging:
+
+```xml
+<PropertyGroup>
+  <PackageId>MyLibrary.Swift.iOS</PackageId>
+  <PackageVersion>2.5.0</PackageVersion>
+  <Description>Swift bindings for MyLibrary</Description>
+</PropertyGroup>
+```
+
+- **PackageId** defaults to the project name. The generator uses this for the consumer `.targets` filename, so it must match across build and pack.
+- **PackageVersion** is auto-extracted from the xcframework's `Info.plist` (`CFBundleShortVersionString`). If the framework uses Xcode's default "1.0" placeholder, you'll see `SWIFTBIND020` — set `<PackageVersion>` explicitly.
+- **Description**, **Authors**, **PackageLicenseExpression**, and other standard NuGet metadata follow normal MSBuild conventions. For multi-package repos, centralize shared metadata in a `Directory.Build.props`:
+
+```xml
+<!-- Directory.Build.props -->
+<Project>
+  <PropertyGroup>
+    <Authors>Your Name</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/yourorg/your-packages</PackageProjectUrl>
+    <PackageTags>swift;dotnet;interop;bindings</PackageTags>
+  </PropertyGroup>
+</Project>
+```
+
+See [Customization](Customization) for the full list of packaging properties.
+
+---
+
+## Pre-Pack Validation
+
+The SDK runs validation checks before packing. These are the common blockers:
+
+### SWIFTBIND030 — Wrapper architectures
+
+NuGet packages must include both device and simulator slices. If `SwiftWrapperArchitectures` is set to `simulator` (common during development for faster builds), pack will fail:
+
+```
+error SWIFTBIND030: NuGet packages require both device and simulator wrapper slices.
+```
+
+Fix by removing the override or setting it to `all`:
+
+```xml
+<PropertyGroup>
+  <SwiftWrapperArchitectures>all</SwiftWrapperArchitectures>
+</PropertyGroup>
+```
+
+Or pass it on the command line:
+
+```bash
+dotnet pack -p:SwiftWrapperArchitectures=all
+```
+
+### SWIFTBIND031 — Missing slices
+
+The source xcframework itself must contain both device and simulator slices. If it only has one (e.g., built with `xcodebuild` for a single destination), pack will fail:
+
+```
+error SWIFTBIND031: Wrapper xcframework is missing device or simulator slice.
+```
+
+Rebuild the xcframework with both slices. See [Getting Started — Building an xcframework from SPM](Getting-Started#building-an-xcframework-from-spm).
+
+### SWIFTBIND035 — Platform version resolution
+
+If the `TargetFramework` is versionless (e.g., `net10.0-ios`) and no platform workload is installed, the SDK can't resolve the version needed for NuGet pack paths:
+
+```
+error SWIFTBIND035: Cannot resolve platform version for NuGet pack.
+```
+
+Install the platform workload (`dotnet workload install ios`) or use a versioned TFM (`net10.0-ios26.0`).
+
+### SWIFTBIND040 — Dependency metadata
+
+If the project uses `<SwiftFrameworkDependency>` items without `PackageId` or `PackageVersion` metadata, the package won't declare NuGet dependencies for consumers:
+
+```
+warning SWIFTBIND040: SwiftFrameworkDependency 'Dep.xcframework' is missing PackageId or PackageVersion metadata.
+```
+
+For dependencies that are published as their own NuGet package, add the metadata:
+
+```xml
+<SwiftFrameworkDependency Include="../Dep.xcframework"
+                          PackageId="Dep.Swift.iOS"
+                          PackageVersion="1.0.0" />
+```
+
+For internal dependencies (ObjC-only helpers, non-public frameworks) that won't be published as separate NuGet packages, omitting `PackageId`/`PackageVersion` is intentional — the warning is expected. Consumers of your package will need to add a `<NativeReference>` for the internal framework manually. See [Multi-Framework Libraries — Internal vs Public Dependencies](Multi-Framework-Libraries#internal-vs-public-dependencies) for details.
+
+---
+
+## Local Testing
+
+Before publishing, test the package in a consuming app.
+
+### 1. Set up a local NuGet source
+
+Create a directory for local packages and configure NuGet to use it:
+
+```bash
+mkdir -p local-packages
+```
+
+Add a `NuGet.config` at the solution root:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="local" value="local-packages" />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+</configuration>
+```
+
+The `<clear />` ensures only your declared sources are used, preventing stale cached versions from nuget.org.
+
+### 2. Pack into the local source
+
+```bash
+dotnet pack -c Release /p:Version=1.0.0-preview.1 -o local-packages/
+```
+
+### 3. Reference from a consuming app
+
+```xml
+<PackageReference Include="MyLibrary.Swift.iOS" Version="1.0.0-preview.1" />
+```
+
+```bash
+dotnet build
+dotnet run   # or deploy to simulator/device
+```
+
+### 4. Iterate
+
+When iterating on the package, increment the prerelease version (e.g., `preview.2`, `preview.3`) or clear the NuGet cache to pick up changes:
+
+```bash
+dotnet nuget locals all --clear
+```
+
+---
+
+## Multi-Framework Packages
+
+When a Swift vendor SDK has multiple frameworks (e.g., a core library plus feature modules), each framework gets its own binding project and NuGet package. Coordination matters:
+
+### Version alignment
+
+All packages from the same vendor should use the same version number. Set the version once in `Directory.Build.props` or pass it on the command line:
+
+```bash
+dotnet pack -c Release /p:Version=2.5.0
+```
+
+### Build and pack order
+
+Dependencies must be built before dependents. If `FeatureModule` imports `CoreLibrary`, build and pack `CoreLibrary` first so that `FeatureModule` can resolve its dependency during wrapper compilation.
+
+For multi-pass builds where wrapper compilation depends on sibling projects, build all projects once (tolerating wrapper failures), then build again so deferred wrapper compilation succeeds:
+
+```bash
+# Pass 1: generate bindings, compile wrappers where possible
+dotnet build CoreLibrary.Swift.iOS -c Release
+dotnet build FeatureModule.Swift.iOS -c Release || true
+
+# Pass 2: deferred wrapper compilation succeeds
+dotnet build FeatureModule.Swift.iOS -c Release
+
+# Pack in dependency order
+dotnet pack CoreLibrary.Swift.iOS --no-build -c Release /p:Version=2.5.0 -o packages/
+dotnet pack FeatureModule.Swift.iOS --no-build -c Release /p:Version=2.5.0 -o packages/
+```
+
+### Dependency declaration
+
+Use `<ProjectReference>` alone for sibling binding projects in the same solution — the SDK auto-discovers the sibling's xcframework and wires it through the generator, wrapper compiler, and `dotnet pack` (transitive `<PackageReference>`) automatically. Use `<SwiftFrameworkDependency>` with `PackageId` and `PackageVersion` for external pre-built xcframeworks (and without metadata for internal helpers that won't be published). See [Multi-Framework Libraries](Multi-Framework-Libraries) for the full dependency guide.
+
+---
+
+## Publishing to NuGet.org
+
+### Push packages
+
+```bash
+dotnet nuget push packages/MyLibrary.Swift.iOS.1.0.0.nupkg \
+  --source https://api.nuget.org/v3/index.json \
+  --api-key YOUR_API_KEY \
+  --skip-duplicate
+```
+
+The `--skip-duplicate` flag prevents errors when re-pushing an already-published version (useful in CI retries).
+
+### API key setup
+
+1. Go to [nuget.org/account/apikeys](https://www.nuget.org/account/apikeys)
+2. Create a key scoped to your package ID pattern (e.g., `SwiftBindings.*` for the official packages, or `YourPrefix.*` for your own)
+3. Store the key as a CI secret — never commit it to source control
+
+### Publish multiple packages
+
+When publishing a multi-framework set, push in dependency order:
+
+```bash
+for pkg in packages/*.nupkg; do
+  dotnet nuget push "$pkg" \
+    --source https://api.nuget.org/v3/index.json \
+    --api-key "$NUGET_API_KEY" \
+    --skip-duplicate
+done
+```
+
+---
+
+## CI/CD Automation
+
+For automated releases, the recommended pattern is **tag-based triggering**: pushing a Git tag like `MyLibrary/1.0.0` triggers a CI workflow that builds, tests, packs, and publishes.
+
+### Release workflow pattern
+
+1. **Parse the tag** to extract the library name and version (e.g., `MyLibrary/1.0.0` -> library=`MyLibrary`, version=`1.0.0`)
+2. **Build xcframeworks** from source (or fetch prebuilt ones)
+3. **Build the binding projects** (`dotnet build -c Release`) — the SDK generates bindings and compiles wrappers automatically
+4. **Run tests** on iOS Simulator to validate the bindings work at runtime
+5. **Pack** each project in dependency order (`dotnet pack --no-build -c Release /p:Version=1.0.0`)
+6. **Publish** to NuGet.org with `--skip-duplicate`
+
+### Dry-run mode
+
+Support a `dry_run` flag (via `workflow_dispatch` input) that runs steps 1-5 without publishing. This lets you verify the full pipeline before cutting a real release.
+
+### Reference implementation
+
+The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repository has a working `release.yml` GitHub Actions workflow that implements this pattern, including multi-pass builds for complex dependency graphs, simulator test validation, and artifact archiving. Use it as a starting point for your own CI.
+
+---
+
+## Consumer Experience
+
+When a consumer installs a Swift binding NuGet package, everything works automatically:
+
+```xml
+<PackageReference Include="MyLibrary.Swift.iOS" Version="1.0.0" />
+```
+
+The consumer `.targets` file in the package handles the rest:
+
+- **Native framework bundling** — The source xcframework, wrapper xcframework, and bridge xcframework (if present) are injected as `NativeReference` items. The .NET build system bundles them into the app automatically.
+- **Module database propagation** — If the consumer is itself a binding project, the module database XML enables cross-module type resolution.
+- **Platform version validation** — The `.targets` file warns (`SWIFTBIND011`) if the consumer's `SupportedOSPlatformVersion` is lower than what the framework requires.
+- **NativeAOT compatibility** — The `SwiftBindingsInteropMode` property auto-detects NativeAOT builds and adjusts calling convention behavior. See [NativeAOT Deployment](NativeAOT-Deployment) for details.
+
+Consumers don't need the Swift Bindings SDK, generator, or any Swift expertise. They do still need the standard .NET iOS/macOS build toolchain (Xcode, .NET SDK with platform workloads) to build and deploy their app — but the Swift interop layer is fully handled by the NuGet package.
+
+---
+
+## Next Steps
+
+- **[Getting Started](Getting-Started)** — Create your first binding project
+- **[Customization](Customization)** — MSBuild properties for packaging control
+- **[NativeAOT Deployment](NativeAOT-Deployment)** — Device deployment with ahead-of-time compilation
+- **[Troubleshooting](Troubleshooting)** — Common errors and fixes

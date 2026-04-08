@@ -7,7 +7,7 @@
 | **Classes** | C# class with `IDisposable` | ARC via SafeHandle. Constructors, properties, methods all projected. |
 | **Structs (frozen)** | C# struct or class | Blittable frozen structs → C# struct. Non-blittable (contains ref types) → C# class with buffer. |
 | **Structs (non-frozen)** | C# class with SafeHandle | Opaque payload — size not known at compile time. |
-| **Enums** | C# class | Associated values, raw representable, `init?(rawValue:)` as `FromRawValue()`. |
+| **Enums** | C# `enum` (simple/raw-value) or class (payload) | Simple and raw-value enums (Int and frozen String) project as C# `enum` value types. String raw-value enums get `ToRawValue`/`FromRawValue` extension helpers. Enums with associated values project as C# classes with static factory methods. |
 | **Protocols** | C# interface + proxy class | Interface for calling Swift, proxy class for implementing from C#. Inheritance hierarchies preserved (C# interfaces inherit from parent protocol interfaces). |
 | **Generics** | Bound generics | `Array<Int>`, `Optional<String>`, generic classes/enums. Unbound type parameters in properties/methods/constructors. |
 | **Actors** | C# class | `@MainActor`-isolated members emitted as synchronous C# APIs (consumer manages thread affinity). Custom actors detected but isolation not enforced. |
@@ -111,20 +111,25 @@ obj.OnComplete((count, success) => {
 
 ## Enum Support
 
-Swift enums are projected as C# classes with static factory methods:
+How a Swift enum projects depends on whether it has payloads:
+
+- **Simple enums** (no associated values) → C# `enum` value type.
+- **`Int` raw-value enums** → C# `enum` with `long` underlying type. The enum's value *is* the raw value.
+- **Frozen `String` raw-value enums** → C# `enum` plus `ToRawValue`/`FromRawValue` extension helpers that bridge to the underlying strings.
+- **Enums with associated values** → C# class with static factory methods (one per case) plus `IsXxx`/`XxxValue` accessors for each payload.
 
 ```csharp
-// Swift: enum LogLevel: String { case debug = "[DEBUG]"; case error = "[ERROR]" }
-var level = LogLevel.Debug;
-string raw = level.RawValue; // "[DEBUG]"
+// Swift: @frozen enum LogLevel: String { case debug, error }
+LogLevel level = LogLevel.Debug;
+string raw = level.ToRawValue();          // "debug"
+LogLevel? parsed = LogLevelExtensions.FromRawValue("error");
 
 // Swift: enum Result<T> { case success(T); case failure(Error) }
-var result = Result.Success(42);
+var result = Result<int>.Success(42);
+if (result.IsSuccess) { int value = result.SuccessValue; }
 ```
 
-- **Simple enums** — static readonly instances
-- **Raw representable** — `RawValue` property + `FromRawValue()` factory
-- **Associated values** — factory methods with parameters
+See [How Bindings Map — Enums](How-Bindings-Map#enums) for full examples.
 
 ## Objective-C Frameworks
 

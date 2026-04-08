@@ -43,12 +43,15 @@ dotnet new swift-binding -n MyLibrary.Swift.tvOS --platform tvos
 This creates a minimal project:
 
 ```xml
-<Project Sdk="SwiftBindings.Sdk">
+<Project Sdk="SwiftBindings.Sdk/{version}">
   <PropertyGroup>
+    <!-- Platform options: ios (default), macos, tvos, maccatalyst -->
     <TargetFramework>net10.0-ios</TargetFramework>
   </PropertyGroup>
 </Project>
 ```
+
+The `dotnet new swift-binding` template stamps the actual released SDK version into the `Sdk="SwiftBindings.Sdk/..."` attribute when the project is created — the `{version}` placeholder above is shown for illustration only. The versioned SDK reference pins each project to a specific SDK version; see [Upgrading](Upgrading) for how to bump it.
 
 ### 2. Add your xcframework
 
@@ -137,6 +140,8 @@ For pre-built xcframeworks that aren't sibling projects:
 ```
 
 This adds a `-F` search path for wrapper compilation and a `<PackageReference>` in the NuGet package for consumers. Both `PackageId` and `PackageVersion` are required for packaging.
+
+For complex multi-vendor setups with internal dependencies and cross-module resolution, see [Multi-Framework Libraries](Multi-Framework-Libraries).
 
 ---
 
@@ -259,6 +264,8 @@ Already have Swift Bindings installed? See the **[Upgrading guide](Upgrading)**.
 
 - **[Supported Features](Supported-Features)** — What Swift features are covered
 - **[Customization](Customization)** — CLI options, MSBuild properties, namespace control
+- **[Multi-Framework Libraries](Multi-Framework-Libraries)** — Binding multi-module libraries with internal dependencies
+- **[Publishing](Publishing)** — Packaging and distributing your bindings via NuGet
 - **[SwiftUI Interop](SwiftUI-Interop)** — SwiftUI bridge usage and bridge hints
 - **[Troubleshooting](Troubleshooting)** — Common errors and fixes
 - **[Known Limitations](Known-Limitations)** — Platform constraints and workarounds

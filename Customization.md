@@ -27,7 +27,9 @@ The generator accepts these options:
 | `--module-database <path>` | Load a dependency module database XML for cross-module type resolution. Repeatable. Generated alongside bindings as `{Module}Database.xml`. |
 | `--no-auto-detect` | Disable automatic dependency detection from binary linkage analysis. |
 | `--skip-wrapper-compilation` | Generate C# bindings and Swift wrapper source but skip wrapper compilation. Used by the SDK to defer compilation until after dependencies are built. |
+| `--skip-thunk-compilation` | Skip native ARM64 thunk assembly compilation. Generated `.arm64.s` files are not assembled or linked, so thunk symbols will be missing from the wrapper binary. |
 | `--compile-wrapper-only` | Compile existing `.swift` wrapper files without parsing or C# generation. Requires `--xcframework` and `-o`. Used by the SDK for deferred wrapper compilation. |
+| `--compile-bridge-only` | Compile existing `.SwiftUIBridge.swift` files into a `{Module}Bridge.xcframework` and update `binding-metadata.props`. Skips parsing and C# generation. Requires `--xcframework` and `-o`. |
 | `--objc` | Force the ObjC binding pipeline (auto-detected if not specified). |
 | `--config <path>` | Path to a `.swiftbindings.json` config file. Default: `.swiftbindings.json` in the current directory. |
 | `-v, --verbose <level>` | `0` = silent, `1` = normal (default), `2` = debug |
@@ -304,11 +306,14 @@ stripe-bindings/
 </Project>
 ```
 
-The SDK automatically resolves dependency xcframework search paths from `<ProjectReference>` — no `<SwiftFrameworkDependency>` needed.
+For sibling binding projects, `<ProjectReference>` alone is sufficient — the SDK auto-discovers the sibling's xcframework from the referenced project directory and feeds it to the generator, the wrapper compiler, and `dotnet pack` automatically. You do **not** need to duplicate the declaration with a `<SwiftFrameworkDependency>`. Internal or ObjC-only dependencies that don't have their own binding project still require `<SwiftFrameworkDependency>`.
+
+See [Multi-Framework Libraries](Multi-Framework-Libraries) for the full guide on structuring multi-framework vendor SDKs.
 
 ---
 
 ## Next Steps
 
+- **[Publishing](Publishing)** — Pack and publish NuGet packages for your bindings
 - **[SwiftUI Interop](SwiftUI-Interop)** — Bridge hints and SwiftUI view customization
 - **[Troubleshooting](Troubleshooting)** — Common errors and how to fix them

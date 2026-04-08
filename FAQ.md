@@ -48,7 +48,7 @@ Build it into an xcframework first. The easiest way is [spm-to-xcframework](http
 
 ### My library is a static library (`.a` archive). Is that supported?
 
-No. Only **dynamic** xcframeworks are supported. If you control the build, rebuild as a dynamic library (`MACH_O_TYPE=mh_dylib`). If it's a vendor SDK, ask the vendor for a dynamic build. See [Troubleshooting](Troubleshooting#static-xcframework-detected) for alternatives.
+No. Only **dynamic** xcframeworks are supported. If you control the build, rebuild as a dynamic library (`MACH_O_TYPE=mh_dylib`). If it's a vendor SDK, ask the vendor for a dynamic build. See [Troubleshooting](Troubleshooting#swiftbind101-static-xcframework-detected) for alternatives.
 
 ### The generator produces empty output / crashes. What's wrong?
 
@@ -72,7 +72,7 @@ For production device builds, yes. NativeAOT is the recommended deployment targe
 
 ### Do I need to manage memory manually?
 
-Use `using` declarations or call `Dispose()` on `ISwiftObject` instances. The `SB1001` analyzer warns on undisposed locals. GC finalization reclaims managed memory but does **not** run Swift deinitializers. See [Ownership](Ownership).
+No — the GC finalizer calls `swift_release` automatically (just like Xamarin's ObjC bindings call `release`), so Swift class instances clean up on their own. Use `using` or `Dispose()` only when you want **deterministic** cleanup of scarce resources (file handles, caches, network connections) — the same reason you'd use `using` on a `FileStream`. The `SB1001` analyzer reports an **info-level** diagnostic on undisposed locals as a gentle reminder, not a warning. See [Ownership](Ownership).
 
 ---
 
@@ -80,7 +80,7 @@ Use `using` declarations or call `Dispose()` on `ISwiftObject` instances. The `S
 
 ### How much of a library's API gets bound?
 
-Typically 88–99% of members. The `binding-report.json` in the output directory documents exactly what was bound and what was skipped (with reasons). See [Understanding the Binding Report](Getting-Started#understanding-the-binding-report).
+Typically 88–99% of members. The `binding-report.json` in the output directory documents exactly what was bound and what was skipped (with reasons). See [Binding Report](Getting-Started#binding-report).
 
 ### What about SwiftUI views?
 
