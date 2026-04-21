@@ -107,7 +107,9 @@ obj.OnComplete((count, success) => {
 - **`@convention(c)` closures** — direct Cdecl mapping
 - **`@escaping` closures with primitive, frozen struct, class, String, and complex enum args** — Cdecl expansion via `@_cdecl` wrappers
 - **Non-primitive return types** — closures returning `String`, `Optional<String>`, arrays, and class instances via indirect return buffer
-- **Async and throwing closures** — callback-based bridging
+- **Synchronous throwing closures** — callback-based bridging
+- **`async throws` closure parameters** — 0–3 args with primitive return, plus zero-arg `Foundation.Data` return, bridged through `AsyncClosureHelper` / `DataAsyncClosureHelper` (`CheckedThrowingContinuation` on the Swift side). C# exceptions surface as `SwiftBindingsBridgeError` on the Swift side.
+- **`async` (non-throwing) closure parameters** — 0–3 args with primitive return; C# exceptions terminate the process via `Environment.FailFast` (matches Swift's no-error contract).
 
 ## Enum Support
 

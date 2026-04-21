@@ -100,7 +100,7 @@ These Swift language features cannot currently be represented in the generated b
 | **Custom actors (deep isolation)** | Custom actor isolation model doesn't map to .NET threading | Actor methods are callable but without isolation enforcement |
 | **Combine / `@Published`** | Reactive paradigm mismatch | Use async/await patterns instead |
 | **8+ element tuples** | C# `ValueTuple` nesting complexity | Restructure the API |
-| **`async throws` closures at runtime** | Binding generation works; a small number of async typed throws patterns fail wrapper compilation | Most async methods work; see async callback limitations in generator test suite |
+| **`async throws` closure parameters (wider shapes)** | The async-closure bridge supports throwing 0–3 args with primitive returns plus zero-arg `Foundation.Data` returns, and non-throwing 0–3 args with primitive returns. Argument-bearing `Data` returns, non-throwing `Data` returns, and other complex return shapes (String, classes, optionals, structs) in async closures are not yet wired through the bridge. | Use one of the supported shapes; for unsupported shapes, expose the Swift API as a non-async callback or refactor to a primitive return. |
 | **Deep SwiftUI state** | `@State`/`@Binding`/`@Environment` don't map to C# | Use the bridge for presentation only |
 
 ## SafeHandle in Async P/Invoke (Mono Only)
