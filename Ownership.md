@@ -104,6 +104,7 @@ The `SB1001` analyzer reports an **Info**-level diagnostic for undisposed struct
 | `struct` (non-frozen) | `class` | `ISwiftStruct` | Optional (GC handles it) |
 | `struct` (frozen, has reference fields) | `class` | `ISwiftStruct` | Optional (GC handles it) |
 | `struct` (frozen, all value fields) | `struct` | `ISwiftObject` | Not needed |
+| `enum` | `class` | `ISwiftObject` | Optional (GC handles it; singleton cases skip disposal) |
 | Protocol proxy | `class` | `ISwiftObject` | Recommended (holds native witness tables) |
 
 ---

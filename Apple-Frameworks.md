@@ -1,0 +1,289 @@
+# Apple Frameworks
+
+Swift Bindings can generate C# bindings directly from Apple's built-in frameworks — no xcframework file needed. This means you can call APIs like StoreKit 2, WeatherKit, CryptoKit, and MusicKit from .NET, even though Apple ships them as Swift-only with no Objective-C bridge.
+
+Pre-built NuGet packages for all supported Apple frameworks are available on NuGet.org. The source for all framework bindings is in [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages). Installing a package is all you need:
+
+```bash
+dotnet add package SwiftBindings.CryptoKit
+dotnet add package SwiftBindings.StoreKit2
+dotnet add package SwiftBindings.WeatherKit
+```
+
+> **Naming.** Each Apple framework ships as a flat `SwiftBindings.{Framework}` package, matching the third-party convention (`SwiftBindings.Nuke`, `SwiftBindings.Lottie`, …). The C# namespace inside the package matches the Swift module (`CryptoKit`, `WeatherKit`, …) — except for `StoreKit2`, which uses an explicit suffix to avoid collision with the Microsoft.iOS `StoreKit` namespace.
+
+---
+
+## Supported Frameworks
+
+| Framework | Platforms | NuGet Package |
+|-----------|-----------|---------------|
+| [ActivityKit](https://developer.apple.com/documentation/activitykit) | iOS | `SwiftBindings.ActivityKit` |
+| [CryptoKit](https://developer.apple.com/documentation/cryptokit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.CryptoKit` |
+| [FamilyControls](https://developer.apple.com/documentation/familycontrols) | iOS | `SwiftBindings.FamilyControls` |
+| [LiveCommunicationKit](https://developer.apple.com/documentation/livecommunicationkit) | iOS, macOS, Mac Catalyst | `SwiftBindings.LiveCommunicationKit` |
+| [MusicKit](https://developer.apple.com/documentation/musickit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.MusicKit` |
+| [ProximityReader](https://developer.apple.com/documentation/proximityreader) | iOS, Mac Catalyst | `SwiftBindings.ProximityReader` |
+| [RoomPlan](https://developer.apple.com/documentation/roomplan) | iOS | `SwiftBindings.RoomPlan` |
+| [StoreKit 2](https://developer.apple.com/documentation/storekit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.StoreKit2` |
+| [TipKit](https://developer.apple.com/documentation/tipkit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.TipKit` |
+| [Translation](https://developer.apple.com/documentation/translation) | iOS | `SwiftBindings.Translation` |
+| [WeatherKit](https://developer.apple.com/documentation/weatherkit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.WeatherKit` |
+| [WorkoutKit](https://developer.apple.com/documentation/workoutkit) | iOS, macOS, Mac Catalyst | `SwiftBindings.WorkoutKit` |
+
+> **Frameworks Apple ships that are intentionally NOT in this list.** AuthenticationServices, CoreSpotlight, and SoundAnalysis are already fully bound by [`Microsoft.iOS`](https://github.com/dotnet/macios) — use those instead. AppIntents cannot be bound: its API is delivered as Swift macros + compile-time metadata that would still require the consumer to write Swift source, so a binding adds zero value. SwiftData, Observation, Swift Charts, WidgetKit, and SwiftUI itself are macro-driven or SwiftUI-bound and don't have a callable surface from C#.
+
+> **Platform availability** matches what Apple ships. Some frameworks like ActivityKit and RoomPlan are iOS-only because Apple doesn't provide them on other platforms. If Apple expands availability in a future SDK, updated bindings will follow.
+
+---
+
+## Using Apple Framework Bindings
+
+### 1. Install the NuGet package
+
+```bash
+dotnet add package SwiftBindings.WeatherKit --version 26.2.0
+```
+
+### 2. Write C# code
+
+```csharp
+using WeatherKit;
+
+// Access the shared weather service singleton
+var service = WeatherService.Shared;
+
+// Async methods return Task<T> — use await naturally
+var attribution = await service.GetAttributionAsync();
+
+// Enums have proper cases with round-trip support
+var raw = MoonPhase.WaxingCrescent.ToRawValue();          // "waxingCrescent"
+var back = MoonPhaseExtensions.FromRawValue(raw);          // MoonPhase.WaxingCrescent
+
+// Tagged unions (Swift enums with associated values) expose a .Tag property
+var condition = WeatherCondition.Clear;
+if (condition.Tag == WeatherCondition.CaseTag.Clear) { /* ... */ }
+```
+
+```csharp
+using StoreKit2;
+
+// Static properties work as expected
+bool canPay = AppStore.CanMakePayments;
+Guid? deviceId = AppStore.DeviceVerificationID;
+
+// Nested type singletons mirror Swift's namespacing
+var production = AppStore.Environment.Production;
+var sandbox = AppStore.Environment.Sandbox;
+Console.WriteLine($"Production: {production.RawValue}");
+
+// Error types expose description methods
+var desc = Product.PurchaseError.InvalidQuantity.GetErrorDescription();
+```
+
+```csharp
+using TipKit;
+
+// Constructors with parameters
+var limit = new Tips.DonationLimit(3);
+Console.WriteLine($"Max: {limit.MaximumCount}");  // 3
+
+// Factory methods
+var fiveMinutes = Tips.DonationTimeRange.Minutes(5);
+var oneWeek = Tips.DonationTimeRange.Weeks(1);
+```
+
+The bindings are idiomatic C# — async methods return `Task<T>`, enums have proper cases, singletons are static properties, and memory management is handled automatically via `SafeHandle` and ARC bridging.
+
+> **Current limitation:** Swift async sequences (e.g., `Transaction.CurrentEntitlements`, `Transaction.Updates`) are exposed as Swift sequence objects with `MakeAsyncIterator()` and `NextAsync()` methods, not as `IAsyncEnumerable<T>`. You can iterate them manually, but `await foreach` is not yet supported. See [Known Limitations](Known-Limitations) for details.
+
+### 3. Build and run
+
+Apple framework bindings work with both runtime modes:
+
+- **iOS Simulator** (Mono JIT) — for development and testing
+- **Physical device** (NativeAOT) — for release builds and App Store deployment
+
+```bash
+dotnet build -f net10.0-ios26.2
+dotnet run
+```
+
+---
+
+## How It Works
+
+Unlike third-party library bindings that start from a pre-built `.xcframework`, Apple framework bindings work directly with the SDK installed alongside Xcode. The build process is fully automated by the `SwiftBindings.Sdk` MSBuild SDK:
+
+1. **SDK resolution** — The SDK maps your project's Target Framework Moniker (TFM) to the correct Xcode platform SDK. For example, `net10.0-ios26.2` resolves to the `iphoneos` / `iphonesimulator` SDK paths via `xcrun`.
+
+2. **ABI extraction** — Apple's `swift-api-digester` tool reads the framework's `.swiftinterface` file (the stable ABI contract Apple ships with each SDK) and produces a JSON description of every public type, method, and property.
+
+3. **Binding generation** — The Swift Bindings generator processes the ABI JSON and produces C# bindings (P/Invoke declarations, type wrappers, marshalling code) and a Swift wrapper file that exposes `@_cdecl` entry points for any API that needs bridging (async methods, protocol dispatch, closure parameters, etc.).
+
+4. **Wrapper compilation** — The Swift wrapper is compiled against the Apple SDK into a small `.xcframework` that ships alongside the C# bindings.
+
+5. **Multi-slice packaging** — For iOS and tvOS packages, the SDK builds both device and simulator wrapper slices (both `arm64`) and merges them into a single xcframework, so one NuGet package works for both development (simulator) and release (device) builds. macOS and Mac Catalyst packages carry a single `arm64` wrapper slice since those platforms don't have a simulator.
+
+The end result is a NuGet package that contains the C# bindings and the compiled Swift wrapper. The Apple framework itself is already on the device — it doesn't need to be bundled.
+
+> **No xcframework input needed.** This is the key difference from third-party library bindings. Apple frameworks are part of the OS, so the SDK reads their ABI definition directly from Xcode's SDK and links against the system framework at runtime.
+
+---
+
+## Versioning
+
+Apple framework NuGet packages follow a version scheme that mirrors the Apple SDK they were compiled against:
+
+```
+{AppleSDKVersion}.0
+```
+
+For example, a package built against the iOS 26.2 SDK has version **26.2.0**. This makes it immediately clear which OS features are included — if Apple adds new APIs in iOS 26.3, a new **26.3.0** package will expose them.
+
+### What the version tells you
+
+| Package Version | Built Against | Minimum Deployment Target |
+|-----------------|---------------|---------------------------|
+| 26.2.0 | iOS/macOS/tvOS 26.2 SDK | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 |
+
+The **minimum deployment target** is the oldest OS version your app can run on. The **SDK version** determines which APIs are available in the bindings. APIs introduced after the minimum deployment target are still present in the bindings, but may not be available at runtime on older OS versions. Use .NET's platform guards to check availability:
+
+```csharp
+if (OperatingSystem.IsIOSVersionAtLeast(17))
+{
+    // Call APIs introduced in iOS 17+
+}
+```
+
+The generated bindings include `[SupportedOSPlatform]` attributes where applicable, so the .NET analyzer will warn you at build time if you call a newer API without a guard.
+
+### Backwards compatibility
+
+- **Broad deployment support** — Your app can deploy to iOS 15.0, macOS 12.0, Mac Catalyst 15.0, or tvOS 15.0 and later. The bindings use the modern SDK for generation, but the minimum deployment target defaults to these floors, matching Apple's typical support window.
+
+- **Upgrading packages** — When a new Apple SDK ships (e.g., 26.3), updated packages will be published. Upgrading is a NuGet version bump — the C# API surface grows additively, so existing code continues to compile.
+
+- **SDK version pinning** — Each binding package is tied to the SDK version it was generated from. If you need bindings for a specific SDK version, reference that exact package version.
+
+---
+
+## Multi-Platform Support
+
+Apple framework bindings use .NET's Target Framework Moniker (TFM) system to support multiple platforms from a single codebase. Each platform has its own TFM:
+
+| TFM | Platform | Notes |
+|-----|----------|-------|
+| `net10.0-ios26.2` | iPhone and iPad | Includes Simulator (dev) and Device (release) |
+| `net10.0-macos26.2` | macOS desktop | Native macOS apps |
+| `net10.0-maccatalyst26.2` | Mac Catalyst | iPad apps running on Mac |
+| `net10.0-tvos26.2` | Apple TV | tvOS apps |
+
+### How it works in practice
+
+When a framework supports multiple platforms (like CryptoKit on iOS, macOS, Mac Catalyst, and tvOS), the NuGet package contains bindings for all of them. Your app's TFM determines which platform's bindings are used:
+
+```xml
+<!-- Your app project -->
+<PropertyGroup>
+  <TargetFramework>net10.0-ios26.2</TargetFramework>
+</PropertyGroup>
+
+<ItemGroup>
+  <PackageReference Include="SwiftBindings.CryptoKit" Version="26.2.0" />
+</ItemGroup>
+```
+
+The same C# code works across platforms — you write it once, and the correct platform-specific native interop is selected at build time.
+
+### Multi-platform apps
+
+If your app targets multiple Apple platforms, reference the same package from each platform project. The package resolves the correct bindings automatically:
+
+```xml
+<!-- Shared across all platform targets -->
+<ItemGroup>
+  <PackageReference Include="SwiftBindings.WeatherKit" Version="26.2.0" />
+</ItemGroup>
+```
+
+---
+
+## Binding Apple Frameworks Yourself
+
+The pre-built NuGet packages cover the frameworks listed above, but you can also bind additional Apple frameworks yourself using the `SwiftBindings.Sdk`. This is useful if you need a framework we haven't published yet, or if you want to target a different SDK version. Coverage will depend on how much of the framework's API surface uses [supported Swift features](Supported-Features) — check the generated `binding-report.json` to see what was bound and what was skipped.
+
+### 1. Create a binding project
+
+```bash
+dotnet new swift-binding -n MyFramework
+```
+
+### 2. Configure for an Apple framework
+
+Replace the xcframework-based setup with an Apple framework target:
+
+```xml
+<Project Sdk="SwiftBindings.Sdk/0.8.0">
+  <PropertyGroup>
+    <TargetFramework />
+    <TargetFrameworks>net10.0-ios26.2;net10.0-macos26.2</TargetFrameworks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SwiftAppleFrameworkTarget Include="HealthKit" />
+  </ItemGroup>
+</Project>
+```
+
+The `SwiftAppleFrameworkTarget` item tells the SDK to resolve the framework from the Xcode SDK instead of looking for a local xcframework file. The `Include` value is the framework's module name (e.g., `HealthKit`, `CoreML`, `ARKit`).
+
+### 3. Build
+
+```bash
+dotnet build
+```
+
+The SDK handles everything — finding the framework in the Xcode SDK, extracting the ABI, generating bindings, and compiling the wrapper.
+
+### 4. Package (optional)
+
+```bash
+dotnet pack
+```
+
+This produces a NuGet package with both device and simulator slices, ready for distribution.
+
+### Configuration options
+
+The `SwiftAppleFrameworkTarget` item supports optional metadata for advanced scenarios:
+
+```xml
+<SwiftAppleFrameworkTarget Include="StoreKit">
+  <!-- Override the C# namespace (default: framework module name) -->
+  <NamespacePattern>StoreKit2</NamespacePattern>
+  <!-- Override minimum deployment version (default: iOS 15.0 / macOS 12.0) -->
+  <MinDeploymentVersion>16.0</MinDeploymentVersion>
+</SwiftAppleFrameworkTarget>
+```
+
+---
+
+## Differences from Third-Party Library Bindings
+
+| | Apple Frameworks | Third-Party Libraries |
+|-|-----------------|----------------------|
+| **Input** | Framework name (resolved from Xcode SDK) | `.xcframework` file |
+| **ABI source** | `.swiftinterface` via `swift-api-digester` | Binary ABI metadata from xcframework |
+| **Framework bundling** | Not needed (framework is part of the OS) | Bundled into the app via NuGet |
+| **Versioning** | Tied to Apple SDK version (e.g., 26.2.0) | Library's own version |
+| **Project item** | `<SwiftAppleFrameworkTarget>` | `<SwiftFramework>` (or auto-discovered) |
+
+---
+
+## Next Steps
+
+- **[Getting Started](Getting-Started)** — Full walkthrough for binding third-party libraries
+- **[Supported Features](Supported-Features)** — Complete list of supported Swift features
+- **[How Bindings Map](How-Bindings-Map)** — Side-by-side Swift to C# examples
+- **[Known Limitations](Known-Limitations)** — Platform constraints and workarounds

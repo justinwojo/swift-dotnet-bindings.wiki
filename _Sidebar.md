@@ -9,6 +9,7 @@
 
 **Guides**
 - [Upgrading](Upgrading)
+- [Apple Frameworks](Apple-Frameworks)
 - [SwiftUI Interop](SwiftUI-Interop)
 - [Customization](Customization)
 - [Multi-Framework Libraries](Multi-Framework-Libraries)

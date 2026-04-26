@@ -172,6 +172,8 @@ The generator auto-detects pure ObjC frameworks and runs the ObjC pipeline, emit
 
 The generator produces 0 errors across **51 production libraries** (95 framework targets — 61 Swift, 34 ObjC) including Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, all Stripe frameworks, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the full Firebase/Google SDK family (28 ObjC targets), SDWebImage, CocoaLumberjack, MBProgressHUD, and more. All 95 targets compile successfully, and all 61 Swift wrapper targets compile successfully.
 
+In addition, twelve **Apple system frameworks** bind end-to-end on every platform Apple ships them on (iOS, macOS, Mac Catalyst, tvOS): StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, and ActivityKit. Pre-built NuGet packages are available — see [Apple Frameworks](Apple-Frameworks).
+
 Five libraries have dedicated iOS Simulator test apps with end-to-end runtime validation in the [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo:
 
 | Library | Test Cases | What's Tested |

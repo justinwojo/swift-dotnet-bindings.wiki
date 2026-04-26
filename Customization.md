@@ -114,6 +114,34 @@ Declares the xcframework to bind. **Auto-discovered** — the SDK finds `*.xcfra
 </SwiftFramework>
 ```
 
+### `SwiftAppleFrameworkTarget`
+
+Declares an Apple framework to bind directly from the Xcode SDK — no `.xcframework` file needed. Used instead of `SwiftFramework` when binding system frameworks like CryptoKit, StoreKit, or HealthKit. See [Apple Frameworks](Apple-Frameworks) for the full guide and pre-built packages.
+
+```xml
+<ItemGroup>
+  <SwiftAppleFrameworkTarget Include="HealthKit" />
+</ItemGroup>
+```
+
+The `Include` value is the framework's Swift module name (e.g., `HealthKit`, `CoreML`, `ARKit`). The SDK resolves the framework path from the Xcode SDK at build time and runs `swift-api-digester` on its `.swiftinterface` to extract the ABI.
+
+#### SwiftAppleFrameworkTarget Metadata
+
+| Metadata | Default | Description |
+|----------|---------|-------------|
+| `NamespacePattern` | *(framework module name)* | C# namespace override. Example: `StoreKit2` to avoid colliding with the Microsoft.iOS `StoreKit` namespace. |
+| `MinDeploymentVersion` | iOS 15.0 / macOS 12.0 / Catalyst 15.0 / tvOS 15.0 | Minimum OS version the bindings target. APIs introduced after this floor still appear with `[SupportedOSPlatform]` guards. |
+
+```xml
+<SwiftAppleFrameworkTarget Include="StoreKit">
+  <NamespacePattern>StoreKit2</NamespacePattern>
+  <MinDeploymentVersion>16.0</MinDeploymentVersion>
+</SwiftAppleFrameworkTarget>
+```
+
+> **Cross-platform target mode.** Apple framework binding projects typically use `<TargetFrameworks>` (multi-TFM) so a single package serves iOS, macOS, Mac Catalyst, and tvOS. The SDK slices xcframeworks per NuGet RID at pack time, so consumers download only the platform they target.
+
 ### `SwiftFrameworkDependency`
 
 Declares a dependency xcframework that your library imports. Each item adds a `-F` search path for Swift wrapper compilation and injects a `<PackageReference>` in the NuGet package for consumers.

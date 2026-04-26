@@ -61,13 +61,21 @@ This project is a fork of Microsoft's [`dotnet/runtimelab` (feature/swift-bindin
 
 ## Pre-Built Packages
 
-If you just want to use a popular Swift library from .NET without generating bindings yourself, check the [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo. It provides ready-to-use NuGet packages for Nuke, Lottie, BlinkID, Stripe, and more — all validated end-to-end on iOS Simulator.
+If you just want to use a popular Swift library from .NET without generating bindings yourself, check the [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo. It provides ready-to-use NuGet packages for popular third-party libraries and [Apple frameworks](Apple-Frameworks) — all validated end-to-end on iOS Simulator.
 
 ```bash
+# Third-party libraries
 dotnet add package SwiftBindings.Nuke
 dotnet add package SwiftBindings.Lottie
 dotnet add package SwiftBindings.BlinkID
+
+# Apple frameworks
+dotnet add package SwiftBindings.CryptoKit
+dotnet add package SwiftBindings.StoreKit2
+dotnet add package SwiftBindings.WeatherKit
 ```
+
+See the [Apple Frameworks](Apple-Frameworks) guide for the full list of supported frameworks, versioning details, and how to bind additional Apple frameworks yourself.
 
 ## Community
 

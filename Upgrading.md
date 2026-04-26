@@ -18,13 +18,15 @@ Open each binding project's `.csproj` and update the SDK version:
 
 ```xml
 <!-- Before -->
-<Project Sdk="SwiftBindings.Sdk/0.4.0">
+<Project Sdk="SwiftBindings.Sdk/0.7.0">
 
 <!-- After -->
-<Project Sdk="SwiftBindings.Sdk/0.5.0">
+<Project Sdk="SwiftBindings.Sdk/0.8.0">
 ```
 
-The SDK automatically references the matching version of `SwiftBindings.Runtime`, so updating the SDK version is all you need — the runtime updates automatically.
+The SDK automatically references the matching version of `SwiftBindings.Runtime`, so updating the SDK version is all you need — the runtime updates automatically. Starting with 0.8.0, generated csprojs declare a bounded `PackageReference` range (`[0.8.0, 0.9.0)`) on `SwiftBindings.Runtime` so consumers stay ABI-compatible across runtime patch releases without forced republishes.
+
+> **`SwiftBindings.Apple` companion package.** When binding Apple frameworks (CryptoKit, StoreKit 2, WeatherKit, …), packages reference [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) transitively for Swift-only value types that have no ObjC bridge (e.g., `Foundation.Locale.Language`, `CryptoKit.P256.Signing.ECDSASignature`). It tracks the Apple SDK train (`{iOS-major}.{iOS-minor}.{revision}`, e.g., `26.2.0`) on its own cadence — the SDK/Runtime/Templates trio still follows semver. See [Apple Frameworks](Apple-Frameworks) for details.
 
 Then rebuild:
 

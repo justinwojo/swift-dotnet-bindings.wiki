@@ -9,7 +9,7 @@ The generator has been validated against 51 real-world libraries (95 framework t
 - **.NET 10.0** — targets `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, and `net10.0-tvos`
 - **Dynamic xcframeworks only** — static libraries (`.a` archives) are not supported
 - **Apple platforms only** — no Windows/Linux support (these are Apple-specific frameworks)
-- **tvOS** — generator, SDK, and workload support are complete; runtime test infrastructure is in progress
+- **tvOS** — generator, SDK, workload, and end-to-end runtime test infrastructure are complete
 
 ## Build Requirements for Swift Libraries
 
@@ -102,6 +102,9 @@ These Swift language features cannot currently be represented in the generated b
 | **8+ element tuples** | C# `ValueTuple` nesting complexity | Restructure the API |
 | **`async throws` closure parameters (wider shapes)** | The async-closure bridge supports throwing 0–3 args with primitive returns plus zero-arg `Foundation.Data` returns, and non-throwing 0–3 args with primitive returns. Argument-bearing `Data` returns, non-throwing `Data` returns, and other complex return shapes (String, classes, optionals, structs) in async closures are not yet wired through the bridge. | Use one of the supported shapes; for unsupported shapes, expose the Swift API as a non-async callback or refactor to a primitive return. |
 | **Deep SwiftUI state** | `@State`/`@Binding`/`@Environment` don't map to C# | Use the bridge for presentation only |
+| **Swift variadic parameter packs** (`each T`) | No C# equivalent | Permanent. Affects ~12 WeatherKit query overloads — use the array-shaped overload instead. |
+| **Result-builder DSLs marked `@_alwaysEmitIntoClient`** | No binary symbol exists to bind against | Permanent. Affects ~9 TipKit DSL items (`@RuleBuilder`, etc.); the rest of TipKit is bound. |
+| **`ActivityKit.Activity<T>.request/update/end`** | App-defined `ActivityAttributes` cannot cross the .NET ↔ Swift boundary as a generic parameter | Permanent. Other ActivityKit APIs are bound; Live Activity attributes must be authored in Swift. |
 
 ## SafeHandle in Async P/Invoke (Mono Only)
 
