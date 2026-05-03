@@ -43,7 +43,7 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | `SWIFTBIND021` | Dependency version placeholder | A framework dependency has a placeholder version. Set `<PackageVersion>` manually or verify the dependency xcframework's Info.plist |
 | `SWIFTBIND030` | Packing without `SwiftWrapperArchitectures=all` | Set `<SwiftWrapperArchitectures>all</SwiftWrapperArchitectures>` before running `dotnet pack` |
 | `SWIFTBIND031` | Wrapper xcframework missing device or simulator slice | Verify your source xcframework contains both device and simulator platform slices. If it only has one, rebuild the xcframework with both architectures, or set `<IsPackable>false</IsPackable>` for local-only use. |
-| `SWIFTBIND035` | Cannot resolve platform version for NuGet pack | NuGet requires a version-qualified Apple TFM (e.g., `net10.0-ios26.0`) for `buildTransitive/` paths. Either install the platform workload (`dotnet workload install ios`) so the SDK can resolve `TargetPlatformVersion` automatically, or set a versioned TFM explicitly in `<TargetFramework>`. |
+| `SWIFTBIND035` | Cannot resolve platform version for NuGet pack | NuGet requires a version-qualified Apple TFM (e.g., `net10.0-ios26.2`) for `buildTransitive/` paths. Either install the platform workload (`dotnet workload install ios`) so the SDK can resolve `TargetPlatformVersion` automatically, or set a versioned TFM explicitly in `<TargetFramework>`. |
 | `SWIFTBIND040` | `SwiftFrameworkDependency` missing metadata | Add `PackageId` and `PackageVersion` metadata to each `<SwiftFrameworkDependency>` item for correct NuGet dependency propagation |
 | `SWIFTBIND050` | Swift wrapper compilation failed | Check for missing dependency frameworks. Use `<ProjectReference>` (auto-resolved), `<SwiftFrameworkDependency>`, or `--framework-dependency`. C# bindings remain valid — wrapper-dependent methods will throw `DllNotFoundException` at runtime. |
 | `SWIFTBIND051` | Wrapper compilation required but failed | The wrapper xcframework failed to compile and `SwiftWrapperRequired` is `true` (default). Constructor, destroy, and async wrappers will be unavailable at runtime. Fix the wrapper compilation error (see SWIFTBIND050), or set `<SwiftWrapperRequired>false</SwiftWrapperRequired>` to downgrade to a warning. |
@@ -69,7 +69,7 @@ These errors come from the SDK's build targets and have clear remediation steps.
 
 **Metadata (SWIFTBIND020-021):** Version information couldn't be extracted from the xcframework. These are warnings for `dotnet pack` — they don't affect binding generation.
 
-**Pack TFM (SWIFTBIND035):** NuGet pack requires a version-qualified Apple TFM (e.g., `net10.0-ios26.0`) so it can place files under `buildTransitive/{tfm}/`. Install the matching platform workload or specify a versioned `<TargetFramework>` explicitly. This is a hard error at pack time, not a warning.
+**Pack TFM (SWIFTBIND035):** NuGet pack requires a version-qualified Apple TFM (e.g., `net10.0-ios26.2`) so it can place files under `buildTransitive/{tfm}/`. Install the matching platform workload or specify a versioned `<TargetFramework>` explicitly. This is a hard error at pack time, not a warning.
 
 **Dependencies (SWIFTBIND040, SWIFTBIND060, SWIFTBIND070-073, SWIFTBIND080):** The library imports another Swift framework that wasn't provided. These are the most common errors for multi-framework projects. See [Framework Dependencies](#no-such-module-in-swift-wrapper) below.
 
@@ -274,7 +274,7 @@ The generator handles this automatically by routing methods through native thunk
 - When thunks aren't eligible, it falls back to **@_cdecl Swift wrappers** (`CallConvCdecl`) — handling async, generic, closure, and non-blittable patterns
 - A small number of methods that can't receive either mechanism use **direct `CallConvSwift`** and are annotated with `[Obsolete(DiagnosticId = "SB0001")]` warnings
 
-For representative libraries (Nuke, Lottie, BlinkID, Stripe), 94–98% of P/Invokes use `CallConvCdecl`.
+Across validated libraries, the great majority of P/Invokes route through `CallConvCdecl`.
 
 Two additional runtime-level workarounds in `libSwiftBindingsRuntime.dylib` handle critical paths:
 - **SwiftString operations** — `ToString()`, `Length`, and constructor routed through `@_cdecl` wrappers

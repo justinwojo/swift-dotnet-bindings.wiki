@@ -44,11 +44,11 @@ The generator covers the full breadth of Swift's type system:
 - Protocols with interface generation, proxy classes, and witness table dispatch
 - Generics, async/await, closures, tuples, operators, subscripts
 - SwiftUI Views via automatic UIHostingController bridge generation
-- Idiomatic type conversions (`String` → `string`, `Array<T>` → `IReadOnlyList<T>`, `Optional<T>` → `T?`)
+- Idiomatic type conversions (`String` → `string`, `Array<T>` → `IReadOnlyList<T>`, `Optional<T>` → `T?`, `UnsafeMutableRawBufferPointer` → `Span<byte>`)
 
 ## Validated Against Real Libraries
 
-The compile gate passes for all 95 targets across 51 libraries (61 Swift, 34 ObjC) — including Alamofire, Nuke, Kingfisher, Lottie, CryptoSwift, all Stripe frameworks, GRDB, RxSwift, BlinkID, Realm (ObjC), Stripe3DS2 (ObjC), the full Firebase/Google SDK family (28 ObjC targets), SDWebImage, CocoaLumberjack, and more. See [Supported Features](Supported-Features) for details.
+The compile gate runs against a broad suite of real-world Swift and Objective-C frameworks — Alamofire, Nuke, Kingfisher, Lottie, CryptoSwift, the Stripe family, GRDB, RxSwift, BlinkID, Realm, Stripe3DS2, the Firebase/Google SDK family, SDWebImage, CocoaLumberjack, and more. See [Supported Features](Supported-Features) for details.
 
 This project is a fork of Microsoft's [`dotnet/runtimelab` (feature/swift-bindings branch)](https://github.com/dotnet/runtimelab/tree/feature/swift-bindings), substantially extended with protocols, generics, closures, async, SwiftUI bridging, and more. See [Architecture](Architecture) for the full history.
 
@@ -70,9 +70,9 @@ dotnet add package SwiftBindings.Lottie
 dotnet add package SwiftBindings.BlinkID
 
 # Apple frameworks
-dotnet add package SwiftBindings.CryptoKit
-dotnet add package SwiftBindings.StoreKit2
-dotnet add package SwiftBindings.WeatherKit
+dotnet add package SwiftBindings.Apple.CryptoKit
+dotnet add package SwiftBindings.Apple.StoreKit2
+dotnet add package SwiftBindings.Apple.WeatherKit
 ```
 
 See the [Apple Frameworks](Apple-Frameworks) guide for the full list of supported frameworks, versioning details, and how to bind additional Apple frameworks yourself.

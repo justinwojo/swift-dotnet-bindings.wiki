@@ -198,6 +198,9 @@ Both method signatures and properties use idiomatic C# types.
 | `Int` | `nint` |
 | `Bool` | `bool` |
 | `URL` | `NSUrl` |
+| `Data` | `byte[]` |
+| `UnsafeMutableRawBufferPointer` | `Span<byte>` |
+| `UnsafeRawBufferPointer` | `ReadOnlySpan<byte>` |
 
 ```swift
 // Swift

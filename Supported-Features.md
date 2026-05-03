@@ -10,7 +10,7 @@
 | **Enums** | C# `enum` (simple/raw-value) or class (payload) | Simple and raw-value enums (Int and frozen String) project as C# `enum` value types. String raw-value enums get `ToRawValue`/`FromRawValue` extension helpers. Enums with associated values project as C# classes with static factory methods. |
 | **Protocols** | C# interface + proxy class | Interface for calling Swift, proxy class for implementing from C#. Inheritance hierarchies preserved (C# interfaces inherit from parent protocol interfaces). |
 | **Generics** | Bound generics | `Array<Int>`, `Optional<String>`, generic classes/enums. Unbound type parameters in properties/methods/constructors. |
-| **Actors** | C# class | `@MainActor`-isolated members emitted as synchronous C# APIs (consumer manages thread affinity). Custom actors detected but isolation not enforced. |
+| **Actors** | C# class | `@MainActor`-isolated members emitted as synchronous C# APIs (consumer manages thread affinity). Custom actors and custom global actors are bound: `nonisolated` constructors project as regular constructors, isolated constructors project as async factory methods, and non-init members (properties, methods) on resolvable actor types are emitted via `CallConvSwift`. Isolation is not enforced at the C# boundary. |
 | **Existential containers** | `any Protocol` → interface | Protocol composition types supported. Concrete types can be boxed into existentials via `IExistentialBoxable`. |
 
 ## Members
@@ -49,6 +49,7 @@ Method signatures are automatically converted to idiomatic C# types:
 | `Data` | `byte[]` | Foundation binary data |
 | `Decimal` | `decimal` | Foundation decimal type |
 | `UnsafePointer<T>`, `OpaquePointer` | `IntPtr` | All Swift pointer types |
+| `UnsafeMutableRawBufferPointer`, `UnsafeRawBufferPointer` | `Span<byte>` / `ReadOnlySpan<byte>` | Buffer pointers project as spans for direct, allocation-free byte access |
 
 > Both properties and methods use idiomatic C# types. Marshalling between Swift and C# types (`SwiftString` ↔ `string`, `SwiftArray<T>` ↔ `IReadOnlyList<T>`) is handled automatically in the getter/setter/method bodies.
 
@@ -170,21 +171,13 @@ The generator auto-detects pure ObjC frameworks and runs the ObjC pipeline, emit
 
 ## Real-World Coverage
 
-The generator produces 0 errors across **51 production libraries** (95 framework targets — 61 Swift, 34 ObjC) including Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, all Stripe frameworks, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the full Firebase/Google SDK family (28 ObjC targets), SDWebImage, CocoaLumberjack, MBProgressHUD, and more. All 95 targets compile successfully, and all 61 Swift wrapper targets compile successfully.
+The generator produces 0 errors across a broad suite of production libraries — Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, the full Stripe family, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the Firebase/Google SDK family, SDWebImage, CocoaLumberjack, MBProgressHUD, and more. Both the source xcframeworks and the generated Swift wrapper xcframeworks compile cleanly across the suite.
 
-In addition, twelve **Apple system frameworks** bind end-to-end on every platform Apple ships them on (iOS, macOS, Mac Catalyst, tvOS): StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, and ActivityKit. Pre-built NuGet packages are available — see [Apple Frameworks](Apple-Frameworks).
+In addition, a growing set of **Apple system frameworks** bind end-to-end on every platform Apple ships them on (iOS, macOS, Mac Catalyst, tvOS where applicable) — StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, ActivityKit, RealityKit, and RealityFoundation. Pre-built NuGet packages ship as `SwiftBindings.Apple.{Framework}` — see [Apple Frameworks](Apple-Frameworks).
 
-Five libraries have dedicated iOS Simulator test apps with end-to-end runtime validation in the [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo:
+Several libraries have dedicated iOS Simulator test apps with end-to-end runtime validation in the [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo, covering Nuke (pipeline, caching, async image loading), Lottie (animation playback, view bridging, modifiers), BlinkID (recognizer setup, result handling) and BlinkID UX (overlay, delegate callbacks), and Stripe (payment intent, SDK configuration).
 
-| Library | Test Cases | What's Tested |
-|---------|-----------|---------------|
-| **Nuke** (image loading) | 137 | Pipeline, caching, async image loading, configuration |
-| **Lottie** (animation) | 166 | Animation playback, view bridging, modifiers, state |
-| **BlinkID** (document scanning) | 34 | Recognizer setup, settings, result handling |
-| **BlinkID UX** (scanning UI) | 21 | UX overlay, delegate callbacks, view integration |
-| **Stripe** (payments) | 16 | Payment intent, SDK configuration, API types |
-
-The generator also includes over 1,285 runtime tests (1,285 passing, 9 skipped) that run on both iOS Simulator (Mono JIT) and physical device (NativeAOT), exercising the full interop surface — classes, structs, enums, protocols, closures, async, tuples, generics, SwiftUI bridging, cross-module dependencies, and ownership lifecycle.
+The generator also includes a comprehensive runtime test suite that runs on both iOS Simulator (Mono JIT) and physical device (NativeAOT), exercising the full interop surface — classes, structs, enums, protocols, closures, async, tuples, generics, SwiftUI bridging, cross-module dependencies, and ownership lifecycle.
 
 Skipped members are primarily exotic patterns: existential arguments in bound generics, Combine publishers, unsatisfied generic constraints, and compound assignment operators with no C# equivalent. The binding report (`binding-report.json`) documents exactly which members are skipped and why, broken down by member kind (methods, properties, operators, subscripts). The generated C# also includes inline `// Unsupported: {reason}` comments at each skip point.
 

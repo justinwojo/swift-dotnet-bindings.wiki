@@ -1,6 +1,6 @@
 # Known Limitations
 
-The generator has been validated against 51 real-world libraries (95 framework targets — 61 Swift, 34 Objective-C) and achieves 88–99% member coverage. The full runtime test suite (1,285 tests) passes identically on both iOS Simulator (Mono JIT) and physical device (NativeAOT). The sections below document what doesn't work yet and why.
+The generator has been validated against a broad suite of real-world Swift and Objective-C libraries with high member coverage. The full runtime test suite passes identically on both iOS Simulator (Mono JIT) and physical device (NativeAOT). The sections below document what doesn't work yet and why.
 
 ## Platform Requirements
 
@@ -31,7 +31,7 @@ Thunks are ineligible for: async methods, generics, closures, inout parameters, 
 
 When a method isn't thunk-eligible, the generator emits a Swift wrapper function with `@_cdecl` that presents a C-compatible signature (`CallConvCdecl`) to .NET, then internally calls the real Swift function using the full Swift ABI. The primary drivers are:
 
-**1. Non-blittable type marshalling** (~50% of all wrappers)
+**1. Non-blittable type marshalling** (the largest driver of @_cdecl usage)
 
 .NET's `CallConvSwift` requires all P/Invoke parameters and returns to be blittable. The runtime hard-rejects `SafeHandle`, managed strings, and any type with GC pointers. Since almost every real-world Swift API touches `String`, `Optional<T>`, `Array<T>`, or class instances somewhere in its signature, this is the single largest driver of @_cdecl usage.
 
@@ -44,7 +44,7 @@ When a method isn't thunk-eligible, the generator emits a Swift wrapper function
 | Non-frozen structs (opaque payload) | Instance methods on library-evolution structs |
 | ValueTuple (StructLayout.Auto) | `func pair() -> (Int, String)` |
 
-**2. Swift ABI patterns inexpressible in C# P/Invoke** (~15% of all wrappers)
+**2. Swift ABI patterns inexpressible in C# P/Invoke**
 
 These patterns would need @_cdecl wrappers regardless of non-blittable type support — C# P/Invoke fundamentally cannot express them:
 
@@ -54,7 +54,7 @@ These patterns would need @_cdecl wrappers regardless of non-blittable type supp
 | Static class methods | Swift passes a hidden `@thick Self.Type` metatype parameter that doesn't appear in the function signature |
 | Closure parameters | Swift closures are a (function pointer + context) pair with capture semantics — no P/Invoke mechanism to bridge C# delegates to this |
 
-**3. .NET runtime bugs** (~5% of all wrappers)
+**3. .NET runtime bugs** (a small remainder)
 
 A small number of wrappers work around specific bugs in the Mono and NativeAOT runtimes:
 
@@ -77,16 +77,7 @@ Methods that can't receive either a thunk or @_cdecl wrapper fall back to direct
 
 ### Distribution across real-world libraries
 
-The ratio depends on the library's API surface. Simple value-type APIs have higher thunk ratios; generic/async-heavy APIs rely more on @_cdecl.
-
-| Library | Thunks | @_cdecl | CallConvSwift |
-|---------|--------|---------|---------------|
-| Nuke (image loading) | 17% | 79% | 4% |
-| Lottie (animations) | 22% | 72% | 6% |
-| BlinkID (document scanning) | 6% | 89% | 5% |
-| Stripe (payments, 14 modules) | 11% | 87% | 2% |
-
-Across all 51 validated libraries (10,600+ P/Invokes): ~15% thunks, ~76% @_cdecl wrappers, ~9% direct CallConvSwift. The `CallConvSwift` in the runtime itself (VWT operations, metadata accessors, ARC helpers) is separate and not counted here.
+The ratio depends on the library's API surface. Simple value-type APIs lean on thunks; generic/async-heavy APIs rely more on @_cdecl. Across the validated suite, the great majority of P/Invokes route through `CallConvCdecl` (thunks plus @_cdecl wrappers), with direct `CallConvSwift` reserved for the patterns where neither mechanism applies. The `CallConvSwift` in the runtime itself (VWT operations, metadata accessors, ARC helpers) is separate.
 
 ## Unsupported Swift Patterns
 
@@ -97,13 +88,13 @@ These Swift language features cannot currently be represented in the generated b
 | **Protocols with Associated Types (PATs)** | Associated types create open-ended generic requirements that don't map to C# interfaces | Use concrete types directly instead of the protocol |
 | **Protocols with Self requirements** | `Self` in protocol signatures requires the conforming type to be known at compile time | Use the concrete conforming type |
 | **Typed throws (`throws(ErrorType)`)** | Synchronous typed throws works for most patterns; async typed throws wrappers may fail Swift compilation | Untyped `throws` and synchronous typed throws methods work; a small number of async typed throws methods are skipped |
-| **Custom actors (deep isolation)** | Custom actor isolation model doesn't map to .NET threading | Actor methods are callable but without isolation enforcement |
+| **Actor isolation enforcement** | Swift's compiler-enforced isolation model doesn't map to .NET threading | Custom actors and custom global actors bind: `nonisolated` constructors project as regular constructors, isolated constructors project as async factories, and instance members are callable. Isolation guarantees from the Swift side aren't propagated to C# — the consumer is responsible for thread affinity, just like with `@MainActor`. |
 | **Combine / `@Published`** | Reactive paradigm mismatch | Use async/await patterns instead |
 | **8+ element tuples** | C# `ValueTuple` nesting complexity | Restructure the API |
 | **`async throws` closure parameters (wider shapes)** | The async-closure bridge supports throwing 0–3 args with primitive returns plus zero-arg `Foundation.Data` returns, and non-throwing 0–3 args with primitive returns. Argument-bearing `Data` returns, non-throwing `Data` returns, and other complex return shapes (String, classes, optionals, structs) in async closures are not yet wired through the bridge. | Use one of the supported shapes; for unsupported shapes, expose the Swift API as a non-async callback or refactor to a primitive return. |
 | **Deep SwiftUI state** | `@State`/`@Binding`/`@Environment` don't map to C# | Use the bridge for presentation only |
-| **Swift variadic parameter packs** (`each T`) | No C# equivalent | Permanent. Affects ~12 WeatherKit query overloads — use the array-shaped overload instead. |
-| **Result-builder DSLs marked `@_alwaysEmitIntoClient`** | No binary symbol exists to bind against | Permanent. Affects ~9 TipKit DSL items (`@RuleBuilder`, etc.); the rest of TipKit is bound. |
+| **Swift variadic parameter packs** (`each T`) | No C# equivalent | Permanent. Affects a handful of WeatherKit query overloads — use the array-shaped overload instead. |
+| **Result-builder DSLs marked `@_alwaysEmitIntoClient`** | No binary symbol exists to bind against | Permanent. Affects a small number of TipKit DSL items (`@RuleBuilder`, etc.); the rest of TipKit is bound. |
 | **`ActivityKit.Activity<T>.request/update/end`** | App-defined `ActivityAttributes` cannot cross the .NET ↔ Swift boundary as a generic parameter | Permanent. Other ActivityKit APIs are bound; Live Activity attributes must be authored in Swift. |
 
 ## SafeHandle in Async P/Invoke (Mono Only)
@@ -126,17 +117,17 @@ Closures that take or return `Optional<any Protocol>` are skipped. The runtime m
 
 Methods taking parameters like `Array<any Protocol>` or `Dictionary<String, any Protocol>` — a protocol existential nested inside a generic container — are skipped. Each existential in a container needs per-element boxing that the marshalling layer doesn't yet support.
 
-**Impact**: ~26 methods across libraries like Nuke and Lottie. Non-generic existential parameters (`any Protocol` directly) work.
+**Impact**: A handful of methods across libraries like Nuke and Lottie. Non-generic existential parameters (`any Protocol` directly) work.
 
 ### Primitive types in generic constraints
 
 When a Swift generic is instantiated with `Int`, `Bool`, `Double`, `String`, or `URL`, the C# binding fails because these map to .NET primitives (`long`, `bool`, `double`) or Foundation types (`NSUrl`) that can't implement the required `ISwiftObject` interface.
 
-**Impact**: ~5 methods across tested libraries. Rare in practice.
+**Impact**: Rare in practice.
 
 ## Coverage Gaps
 
-The generator achieves 88–99% member coverage across tested libraries. Beyond the generator limitations above, methods are also skipped for:
+The generator covers the great majority of member surface across tested libraries. Beyond the generator limitations above, methods are also skipped for:
 
 - **Unsupported operators** — compound assignment (`+=`, `-=`) and overflow shift (`&<<`, `&>>`) have no C# equivalent
 - **Generic protocol closure signatures** — closures parameterized by a protocol's associated types

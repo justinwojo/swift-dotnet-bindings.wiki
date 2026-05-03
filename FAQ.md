@@ -13,7 +13,7 @@ Yes! The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-pack
 - **[SwiftBindings.Nuke](https://www.nuget.org/packages/SwiftBindings.Nuke/)** — async image loading ([Nuke](https://github.com/kean/Nuke))
 - **[SwiftBindings.Lottie](https://www.nuget.org/packages/SwiftBindings.Lottie/)** — animation playback ([Lottie](https://github.com/airbnb/lottie-ios))
 
-…plus pre-built bindings for twelve **Apple frameworks** (StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, ActivityKit). See [Apple Frameworks](Apple-Frameworks) for the full list.
+…plus pre-built bindings for a growing set of **Apple frameworks** (StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, ActivityKit, RealityKit, RealityFoundation), each shipped as `SwiftBindings.Apple.{Framework}`. See [Apple Frameworks](Apple-Frameworks) for the full list.
 
 Just install with `dotnet add package SwiftBindings.Nuke` (or any other package) and start using it immediately — no generator, no xcframework, no Swift knowledge needed. There's also a [sample .NET for iOS app](https://github.com/justinwojo/swift-dotnet-packages/tree/main/samples/SwiftBindingsSamples) showing the third-party packages in action.
 
@@ -66,7 +66,7 @@ Yes — the generator auto-detects ObjC frameworks and produces standard `ApiDef
 
 ### Will my app crash on iOS Simulator?
 
-Most APIs work fine on Simulator. The vast majority of P/Invokes use `CallConvCdecl` — either through native ARM64 thunks or @_cdecl Swift wrappers — and work identically on both Mono (Simulator) and NativeAOT (device). For representative libraries like Nuke, Lottie, BlinkID, and Stripe, 94–98% of P/Invokes use `CallConvCdecl`. The remaining methods use direct `CallConvSwift`, which works on both runtimes for most patterns. Methods that can't receive thunks or wrappers are annotated with `SB0001` warnings. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture).
+Most APIs work fine on Simulator. The vast majority of P/Invokes use `CallConvCdecl` — either through native ARM64 thunks or @_cdecl Swift wrappers — and work identically on both Mono (Simulator) and NativeAOT (device). The remaining methods use direct `CallConvSwift`, which works on both runtimes for most patterns. Methods that can't receive thunks or wrappers are annotated with `SB0001` warnings. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture).
 
 ### Should I use NativeAOT?
 
@@ -82,7 +82,7 @@ No — the GC finalizer calls `swift_release` automatically (just like Xamarin's
 
 ### How much of a library's API gets bound?
 
-Typically 88–99% of members. The `binding-report.json` in the output directory documents exactly what was bound and what was skipped (with reasons). See [Binding Report](Getting-Started#binding-report).
+The great majority of members. The `binding-report.json` in the output directory documents exactly what was bound and what was skipped (with reasons). See [Binding Report](Getting-Started#binding-report).
 
 ### What about SwiftUI views?
 

@@ -224,16 +224,7 @@ Methods that can't receive either a thunk or @_cdecl wrapper fall back to .NET's
 
 ### Distribution across real-world libraries
 
-The ratio varies by library API surface. Libraries with simple, value-type-heavy APIs have higher thunk ratios; libraries with generics and closures rely more on @_cdecl wrappers.
-
-| Library | Thunks | @_cdecl | CallConvSwift |
-|---------|--------|---------|---------------|
-| Nuke (image loading) | 17% | 79% | 4% |
-| Lottie (animations) | 22% | 72% | 6% |
-| BlinkID (document scanning) | 6% | 89% | 5% |
-| Stripe (payments, 14 modules) | 11% | 87% | 2% |
-
-Across all 51 validated libraries (10,600+ P/Invokes): ~15% thunks, ~76% @_cdecl wrappers, ~9% direct CallConvSwift.
+The ratio varies by library API surface. Libraries with simple, value-type-heavy APIs have higher thunk ratios; libraries with generics and closures rely more on @_cdecl wrappers. Across the validated suite, the great majority of P/Invokes route through `CallConvCdecl` (thunks plus @_cdecl wrappers), with direct `CallConvSwift` reserved for the patterns where neither mechanism applies.
 
 ## Project Structure
 
@@ -259,7 +250,7 @@ BindingTests/                    Comprehensive test library + runtime tests
 
 build/
 ├── Build.cs                     Nuke Build targets (compile, test, validate, pack, runtime tests)
-├── validation-libraries.json    Library validation manifest (51 libraries, 95 targets)
+├── validation-libraries.json    Library validation manifest
 └── scripts/                     CI and infrastructure scripts
 ```
 
@@ -267,7 +258,7 @@ build/
 
 This project is a fork of Microsoft's [`dotnet/runtimelab` (feature/swift-bindings branch)](https://github.com/dotnet/runtimelab/tree/feature/swift-bindings) — an experimental effort that established the foundational architecture: the ABI parser, type database, marshaler/emitter pipeline, and the core runtime types (`SwiftString`, `SwiftSafeHandle`, `TypeMetadata`).
 
-That experiment went inactive in an early state, handling only basic classes, structs, and simple method signatures. This fork extends the generator through 800+ commits — adding protocols, generics, closures, async/await, enums with associated values, SwiftUI bridging, protocol extensions, witness table dispatch, native ARM64 thunks, NativeAOT device support, and much more.
+That experiment went inactive in an early state, handling only basic classes, structs, and simple method signatures. This fork extends the generator substantially — adding protocols, generics, closures, async/await, enums with associated values, SwiftUI bridging, protocol extensions, witness table dispatch, native ARM64 thunks, NativeAOT device support, and much more.
 
 ---
 

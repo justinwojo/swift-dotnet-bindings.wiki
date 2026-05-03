@@ -10,7 +10,7 @@ NativeAOT produces ahead-of-time compiled native code, providing the best runtim
 2. **Full AOT compilation** — no JIT compilation overhead, deterministic startup, no finalizer-thread JIT issues
 3. **Compact binaries** — NativeAOT produces small native binaries (~2 MB for a test app)
 
-The same generated bindings work on both runtimes. The vast majority of P/Invokes use `CallConvCdecl` — either through native ARM64 thunks or @_cdecl Swift wrappers — and work identically on Mono and NativeAOT. For representative libraries: Nuke 96% Cdecl, Lottie 94%, BlinkID 95%, Stripe 98%. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture) for the full breakdown.
+The same generated bindings work on both runtimes. The vast majority of P/Invokes use `CallConvCdecl` — either through native ARM64 thunks or @_cdecl Swift wrappers — and work identically on Mono and NativeAOT. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture) for the full breakdown.
 
 > **Note:** NativeAOT has one known calling convention issue: custom C# structs with `float`/`double` fields have values placed in GPR instead of FPR on ARM64. System types like `CGRect` are unaffected. The generator automatically detects float-field structs and routes them through `@_cdecl` wrappers, so this is transparent to consumers.
 
@@ -69,6 +69,10 @@ Add to your `.csproj`:
 ```
 
 Non-tuple types (primitives, `SwiftString`, `SwiftArray`, `SwiftOptional`, classes, structs) do not use these reflection paths and are fully trimming-safe.
+
+### Trimmer roots are shipped automatically
+
+`SwiftBindings.Runtime` ships an `ILLink.Descriptors.xml` via `buildTransitive`, so the runtime types that NativeAOT needs to keep alive (protocol proxy infrastructure, marshalling helpers, `System.ValueTuple` constructors used by `Optional<(T1,T2)>`, etc.) are rooted automatically. Generated binding packages also contribute their own descriptors when needed. You don't need to author `<TrimmerRootDescriptor>` items in your app — the suppressions above are the only trimming knobs you should normally touch.
 
 ## SwiftBindingsInteropMode
 

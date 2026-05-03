@@ -8,12 +8,12 @@ When you run `dotnet pack` on a binding project, the SDK produces a `.nupkg` con
 
 | Contents | NuGet Path | Purpose |
 |----------|-----------|---------|
-| C# bindings DLL | `lib/net10.0-ios26.0/` | Managed assembly with P/Invoke declarations and type wrappers |
+| C# bindings DLL | `lib/net10.0-ios26.2/` | Managed assembly with P/Invoke declarations and type wrappers |
 | Source xcframework | `runtimes/ios-arm64/native/MyLibrary.xcframework/` | Original Swift library (device + simulator slices) |
 | Wrapper xcframework | `runtimes/ios-arm64/native/MyLibrarySwiftBindings.xcframework/` | Compiled Swift wrapper (async, constructors, protocol dispatch) |
 | Bridge xcframework | `runtimes/ios-arm64/native/MyLibraryBridge.xcframework/` | SwiftUI bridge (only present if SwiftUI views were detected) |
-| Module database | `buildTransitive/net10.0-ios26.0/MyLibraryDatabase.xml` | Cross-module type resolution for downstream binding projects |
-| Consumer .targets | `buildTransitive/net10.0-ios26.0/MyLibrary.Swift.iOS.targets` | Injects `NativeReference` items so consumers get native frameworks automatically |
+| Module database | `buildTransitive/net10.0-ios26.2/MyLibraryDatabase.xml` | Cross-module type resolution for downstream binding projects |
+| Consumer .targets | `buildTransitive/net10.0-ios26.2/MyLibrary.Swift.iOS.targets` | Injects `NativeReference` items so consumers get native frameworks automatically |
 
 The `runtimes/` RID varies by platform: `ios-arm64`, `osx-arm64`, `tvos-arm64`, or `maccatalyst-arm64`.
 
@@ -95,7 +95,7 @@ If the `TargetFramework` is versionless (e.g., `net10.0-ios`) and no platform wo
 error SWIFTBIND035: Cannot resolve platform version for NuGet pack.
 ```
 
-Install the platform workload (`dotnet workload install ios`) or use a versioned TFM (`net10.0-ios26.0`).
+Install the platform workload (`dotnet workload install ios`) or use a versioned TFM (`net10.0-ios26.2`).
 
 ### SWIFTBIND040 — Dependency metadata
 

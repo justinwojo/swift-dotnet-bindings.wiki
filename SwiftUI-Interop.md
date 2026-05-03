@@ -8,6 +8,8 @@ Swift Bindings takes a different approach: **automatic bridge generation**. When
 
 This is interop bridging, not SwiftUI binding. You don't compose SwiftUI view hierarchies from C# — you configure and present SwiftUI components from Swift libraries.
 
+> **SwiftUICore is treated identically to SwiftUI.** SwiftUICore is the underlying private framework that ships several types re-exported by SwiftUI; libraries occasionally surface its types directly. The generator's view detection, bridge emission, and skip-gating apply equally to both, so a third-party library that imports `SwiftUICore` rather than `SwiftUI` binds the same way.
+
 ## What Gets Generated
 
 For each detected SwiftUI View, the generator produces:

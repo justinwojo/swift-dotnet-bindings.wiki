@@ -5,12 +5,12 @@ Swift Bindings can generate C# bindings directly from Apple's built-in framework
 Pre-built NuGet packages for all supported Apple frameworks are available on NuGet.org. The source for all framework bindings is in [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages). Installing a package is all you need:
 
 ```bash
-dotnet add package SwiftBindings.CryptoKit
-dotnet add package SwiftBindings.StoreKit2
-dotnet add package SwiftBindings.WeatherKit
+dotnet add package SwiftBindings.Apple.CryptoKit
+dotnet add package SwiftBindings.Apple.StoreKit2
+dotnet add package SwiftBindings.Apple.WeatherKit
 ```
 
-> **Naming.** Each Apple framework ships as a flat `SwiftBindings.{Framework}` package, matching the third-party convention (`SwiftBindings.Nuke`, `SwiftBindings.Lottie`, …). The C# namespace inside the package matches the Swift module (`CryptoKit`, `WeatherKit`, …) — except for `StoreKit2`, which uses an explicit suffix to avoid collision with the Microsoft.iOS `StoreKit` namespace.
+> **Naming.** Each Apple framework ships as `SwiftBindings.Apple.{Framework}` — the `Apple.` prefix groups the platform packages and keeps them distinct from third-party library packages like `SwiftBindings.Nuke` or `SwiftBindings.Lottie`. The C# namespace inside the package matches the Swift module (`CryptoKit`, `WeatherKit`, …) — except for `StoreKit2`, which uses an explicit suffix to avoid collision with the Microsoft.iOS `StoreKit` namespace. All Apple framework packages share a single `SwiftBindings.Apple` supplement (referenced transitively) for Swift-only value types that have no ObjC bridge — see the [versioning](#versioning) section.
 
 ---
 
@@ -18,18 +18,20 @@ dotnet add package SwiftBindings.WeatherKit
 
 | Framework | Platforms | NuGet Package |
 |-----------|-----------|---------------|
-| [ActivityKit](https://developer.apple.com/documentation/activitykit) | iOS | `SwiftBindings.ActivityKit` |
-| [CryptoKit](https://developer.apple.com/documentation/cryptokit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.CryptoKit` |
-| [FamilyControls](https://developer.apple.com/documentation/familycontrols) | iOS | `SwiftBindings.FamilyControls` |
-| [LiveCommunicationKit](https://developer.apple.com/documentation/livecommunicationkit) | iOS, macOS, Mac Catalyst | `SwiftBindings.LiveCommunicationKit` |
-| [MusicKit](https://developer.apple.com/documentation/musickit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.MusicKit` |
-| [ProximityReader](https://developer.apple.com/documentation/proximityreader) | iOS, Mac Catalyst | `SwiftBindings.ProximityReader` |
-| [RoomPlan](https://developer.apple.com/documentation/roomplan) | iOS | `SwiftBindings.RoomPlan` |
-| [StoreKit 2](https://developer.apple.com/documentation/storekit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.StoreKit2` |
-| [TipKit](https://developer.apple.com/documentation/tipkit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.TipKit` |
-| [Translation](https://developer.apple.com/documentation/translation) | iOS | `SwiftBindings.Translation` |
-| [WeatherKit](https://developer.apple.com/documentation/weatherkit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.WeatherKit` |
-| [WorkoutKit](https://developer.apple.com/documentation/workoutkit) | iOS, macOS, Mac Catalyst | `SwiftBindings.WorkoutKit` |
+| [ActivityKit](https://developer.apple.com/documentation/activitykit) | iOS | `SwiftBindings.Apple.ActivityKit` |
+| [CryptoKit](https://developer.apple.com/documentation/cryptokit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.Apple.CryptoKit` |
+| [FamilyControls](https://developer.apple.com/documentation/familycontrols) | iOS | `SwiftBindings.Apple.FamilyControls` |
+| [LiveCommunicationKit](https://developer.apple.com/documentation/livecommunicationkit) | iOS, macOS, Mac Catalyst | `SwiftBindings.Apple.LiveCommunicationKit` |
+| [MusicKit](https://developer.apple.com/documentation/musickit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.Apple.MusicKit` |
+| [ProximityReader](https://developer.apple.com/documentation/proximityreader) | iOS, Mac Catalyst | `SwiftBindings.Apple.ProximityReader` |
+| [RealityFoundation](https://developer.apple.com/documentation/realityfoundation) | iOS | `SwiftBindings.Apple.RealityFoundation` |
+| [RealityKit](https://developer.apple.com/documentation/realitykit) | iOS | `SwiftBindings.Apple.RealityKit` |
+| [RoomPlan](https://developer.apple.com/documentation/roomplan) | iOS | `SwiftBindings.Apple.RoomPlan` |
+| [StoreKit 2](https://developer.apple.com/documentation/storekit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.Apple.StoreKit2` |
+| [TipKit](https://developer.apple.com/documentation/tipkit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.Apple.TipKit` |
+| [Translation](https://developer.apple.com/documentation/translation) | iOS | `SwiftBindings.Apple.Translation` |
+| [WeatherKit](https://developer.apple.com/documentation/weatherkit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.Apple.WeatherKit` |
+| [WorkoutKit](https://developer.apple.com/documentation/workoutkit) | iOS, macOS, Mac Catalyst | `SwiftBindings.Apple.WorkoutKit` |
 
 > **Frameworks Apple ships that are intentionally NOT in this list.** AuthenticationServices, CoreSpotlight, and SoundAnalysis are already fully bound by [`Microsoft.iOS`](https://github.com/dotnet/macios) — use those instead. AppIntents cannot be bound: its API is delivered as Swift macros + compile-time metadata that would still require the consumer to write Swift source, so a binding adds zero value. SwiftData, Observation, Swift Charts, WidgetKit, and SwiftUI itself are macro-driven or SwiftUI-bound and don't have a callable surface from C#.
 
@@ -42,7 +44,7 @@ dotnet add package SwiftBindings.WeatherKit
 ### 1. Install the NuGet package
 
 ```bash
-dotnet add package SwiftBindings.WeatherKit --version 26.2.0
+dotnet add package SwiftBindings.Apple.WeatherKit --version 26.2.1
 ```
 
 ### 2. Write C# code
@@ -139,13 +141,13 @@ Apple framework NuGet packages follow a version scheme that mirrors the Apple SD
 {AppleSDKVersion}.0
 ```
 
-For example, a package built against the iOS 26.2 SDK has version **26.2.0**. This makes it immediately clear which OS features are included — if Apple adds new APIs in iOS 26.3, a new **26.3.0** package will expose them.
+For example, a package built against the iOS 26.2 SDK has version **26.2.x**. This makes it immediately clear which OS features are included — if Apple adds new APIs in iOS 26.3, a new **26.3.0** package will expose them. The `.0`/`.1` revision tracks bindings-side fixes against the same Apple SDK.
 
 ### What the version tells you
 
 | Package Version | Built Against | Minimum Deployment Target |
 |-----------------|---------------|---------------------------|
-| 26.2.0 | iOS/macOS/tvOS 26.2 SDK | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 |
+| 26.2.1 | iOS/macOS/tvOS 26.2 SDK | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 |
 
 The **minimum deployment target** is the oldest OS version your app can run on. The **SDK version** determines which APIs are available in the bindings. APIs introduced after the minimum deployment target are still present in the bindings, but may not be available at runtime on older OS versions. Use .NET's platform guards to check availability:
 
@@ -190,7 +192,7 @@ When a framework supports multiple platforms (like CryptoKit on iOS, macOS, Mac 
 </PropertyGroup>
 
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.CryptoKit" Version="26.2.0" />
+  <PackageReference Include="SwiftBindings.Apple.CryptoKit" Version="26.2.1" />
 </ItemGroup>
 ```
 
@@ -203,7 +205,7 @@ If your app targets multiple Apple platforms, reference the same package from ea
 ```xml
 <!-- Shared across all platform targets -->
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.WeatherKit" Version="26.2.0" />
+  <PackageReference Include="SwiftBindings.Apple.WeatherKit" Version="26.2.1" />
 </ItemGroup>
 ```
 
@@ -224,7 +226,7 @@ dotnet new swift-binding -n MyFramework
 Replace the xcframework-based setup with an Apple framework target:
 
 ```xml
-<Project Sdk="SwiftBindings.Sdk/0.8.0">
+<Project Sdk="SwiftBindings.Sdk/0.9.0">
   <PropertyGroup>
     <TargetFramework />
     <TargetFrameworks>net10.0-ios26.2;net10.0-macos26.2</TargetFrameworks>
@@ -237,6 +239,8 @@ Replace the xcframework-based setup with an Apple framework target:
 ```
 
 The `SwiftAppleFrameworkTarget` item tells the SDK to resolve the framework from the Xcode SDK instead of looking for a local xcframework file. The `Include` value is the framework's module name (e.g., `HealthKit`, `CoreML`, `ARKit`).
+
+> **Cross-framework dependencies are auto-injected.** The SDK reads the framework's `.swiftinterface` `import` lines and adds matching `<PackageReference Include="SwiftBindings.Apple.<Module>" …>` entries for any module that resolves against the bundled Apple-framework registry. This flows into both restore and pack, so a downstream framework that imports (say) RealityFoundation gets the right NuGet edge automatically. Opt out with `<SwiftAutoDetectAppleFrameworkDependencies>false</SwiftAutoDetectAppleFrameworkDependencies>`.
 
 ### 3. Build
 
@@ -276,7 +280,7 @@ The `SwiftAppleFrameworkTarget` item supports optional metadata for advanced sce
 | **Input** | Framework name (resolved from Xcode SDK) | `.xcframework` file |
 | **ABI source** | `.swiftinterface` via `swift-api-digester` | Binary ABI metadata from xcframework |
 | **Framework bundling** | Not needed (framework is part of the OS) | Bundled into the app via NuGet |
-| **Versioning** | Tied to Apple SDK version (e.g., 26.2.0) | Library's own version |
+| **Versioning** | Tied to Apple SDK version (e.g., 26.2.1) | Library's own version |
 | **Project item** | `<SwiftAppleFrameworkTarget>` | `<SwiftFramework>` (or auto-discovered) |
 
 ---
