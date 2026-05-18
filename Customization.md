@@ -2,7 +2,9 @@
 
 ## CLI Options Reference
 
-The generator accepts these options:
+The generator (run via `dotnet run --project src/Swift.Bindings/src -- --help` when using the CLI directly) accepts many options. The table below covers the most commonly used ones for custom pipelines; the MSBuild SDK handles the majority of scenarios automatically.
+
+**Note:** The full set includes additional Apple framework manifest, slicing, and cross-module options added in recent releases. Always consult `--help` for the authoritative current list.
 
 | Option | Description |
 |--------|-------------|
@@ -337,6 +339,34 @@ stripe-bindings/
 For sibling binding projects, `<ProjectReference>` alone is sufficient — the SDK auto-discovers the sibling's xcframework from the referenced project directory and feeds it to the generator, the wrapper compiler, and `dotnet pack` automatically. You do **not** need to duplicate the declaration with a `<SwiftFrameworkDependency>`. Internal or ObjC-only dependencies that don't have their own binding project still require `<SwiftFrameworkDependency>`.
 
 See [Multi-Framework Libraries](Multi-Framework-Libraries) for the full guide on structuring multi-framework vendor SDKs.
+
+---
+
+## Advanced Runtime Configuration
+
+Most users never need these. They exist for special cases (test harnesses, custom native packaging, or working around Xcode toolchain races in CI).
+
+### `IncludeSwiftBindingsRuntimeNative`
+
+Controls whether the `SwiftBindings.Runtime` package includes its platform-specific native helper dylib (`libSwiftBindingsRuntime.dylib` / `.xcframework`) as a `NativeReference`.
+
+- **Default (`true`)**: The runtime ships the native bits; the SDK automatically adds them so that certain low-level closure / ownership lifetime hooks (e.g. `_SBClosureCtx`) use the real deinit logic.
+- **Set to `false`**: Skips the native dylib entirely. The runtime falls back to a managed implementation that intentionally preserves older leak behavior for certain edge cases (documented in test skips).
+
+**When to use `false`** (rare):
+
+- You are building a test app or consumer that directly references the Swift.Runtime project (not the NuGet) and hit the `install_name_tool` "`.dylib.tmp` rename" race inside `obj/` during parallel builds.
+- You are doing a fully custom native bundle where you want to control the dylib placement yourself.
+
+```xml
+<PropertyGroup>
+  <IncludeSwiftBindingsRuntimeNative>false</IncludeSwiftBindingsRuntimeNative>
+</PropertyGroup>
+```
+
+When set on a project reference or via `AdditionalProperties` in test orchestration, it is pushed through to the runtime's own build so both sides agree. On device (NativeAOT) builds the real dylib is still loaded via the framework reference when available; only simulator test scenarios typically disable it.
+
+See [Ownership](Ownership) and the closure lifetime tests for the exact hooks that depend on the native deinit.
 
 ---
 

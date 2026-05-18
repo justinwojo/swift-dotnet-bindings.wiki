@@ -20,7 +20,9 @@
 | **Methods** | Instance and static methods | Naming follows C# conventions (verb prefix for actions). |
 | **Properties** | C# properties | Getters and setters. Witness dispatch for protocol properties. |
 | **Constructors** | C# constructors | Including failable `init?` → `TryCreate()` factory method. |
-| **Async methods** | `Task<T>` / `Task` | Via Swift wrapper generation with `@_cdecl` callback. |
+| **Async methods** | `Task<T>` / `Task` | Via Swift wrapper generation with `@_cdecl` callback. Plain `throws` and `async throws` surface as `SwiftException<TError>` carrying the original Swift error type. |
+| **AsyncSequence** | `IAsyncEnumerable<T>` | Swift `AsyncSequence`-typed properties and returns lower to `IAsyncEnumerable<T>` — `await foreach` works directly. |
+| **Sendable** | Surfaced as metadata | Swift `Sendable` conformance is preserved as binding metadata. |
 | **Operators** | C# operator overloads | Arithmetic (`+` `-` `*` `/` `%`), comparison (`==` `!=` `<` `>` `<=` `>=`), bitwise (`&` `^` `<<` `>>`), unary (`!` `~`). Automatic pair synthesis for `==`/`!=`, `<`/`>`, `<=`/`>=`. |
 | **Subscripts** | C# indexers (`this[key]`) | |
 | **Inout parameters** | `ref` parameters | |
@@ -36,22 +38,22 @@ Method signatures are automatically converted to idiomatic C# types:
 | Swift Type | C# Type | Notes |
 |------------|---------|-------|
 | `String` | `string` | Automatic marshalling at the boundary |
-| `Array<T>` | `IReadOnlyList<T>` (return) / `IEnumerable<T>` (param) | .NET collection interfaces |
+| `Array<T>` | `IReadOnlyList<T>` (return/getter) / `IEnumerable<T>` (param/setter) | Driven by `ArrayProjection` + `ProjectionContext.IsParameter` (see `TypeProjectionFactory.cs`). Properties use `IsParameter=false` for their declared type (getter direction); method params and property setters use the param direction. |
 | `Optional<T>` | `T?` | C# nullable syntax |
 | `Int` / `Int32` / `Int64` | `nint` / `int` / `long` | .NET numeric types |
-| `Bool` | `bool` | Direct mapping |
+| `Bool` | `bool` | Direct mapping (uses `MarshallingHelpers.IsBoolType` for P/Invoke) |
 | `Float` / `Double` | `float` / `double` | Direct mapping |
-| `URL` | `NSUrl` | Foundation type |
+| `URL` | `NSUrl` | Foundation type (via Apple type remapping) |
 | `Date` | `DateTimeOffset` | .NET date type |
 | `UUID` | `Guid` | .NET GUID |
-| `Set<T>` | `IReadOnlySet<T>` (return) / `IEnumerable<T>` (param) | .NET collection interfaces |
-| `Dictionary<K,V>` | `IReadOnlyDictionary<K,V>` (return) / `IEnumerable<KeyValuePair<K,V>>` (param) | .NET collection interfaces |
+| `Set<T>` | `IReadOnlySet<T>` (return/getter) / `IEnumerable<T>` (param/setter) | Analogous to Array via `SetProjection` |
+| `Dictionary<K,V>` | `IReadOnlyDictionary<K,V>` (return/getter) / `IEnumerable<KeyValuePair<K,V>>` (param/setter) | Via `DictionaryProjection` |
 | `Data` | `byte[]` | Foundation binary data |
 | `Decimal` | `decimal` | Foundation decimal type |
 | `UnsafePointer<T>`, `OpaquePointer` | `IntPtr` | All Swift pointer types |
 | `UnsafeMutableRawBufferPointer`, `UnsafeRawBufferPointer` | `Span<byte>` / `ReadOnlySpan<byte>` | Buffer pointers project as spans for direct, allocation-free byte access |
 
-> Both properties and methods use idiomatic C# types. Marshalling between Swift and C# types (`SwiftString` ↔ `string`, `SwiftArray<T>` ↔ `IReadOnlyList<T>`) is handled automatically in the getter/setter/method bodies.
+> Both properties (via `PropertyHandler` + projection with `IsParameter=false`) and methods use idiomatic C# types. Marshalling (`SwiftString` ↔ `string`, `SwiftArray<T>` ↔ `IReadOnlyList<T>`) lives in the getter/setter/method bodies (see `WrapperEmitter.cs`, `TypeConversionHandler`). Setter params and method `in` params use the `IEnumerable<T>` / param shapes.
 
 ## Protocol Support
 
@@ -72,14 +74,22 @@ public class MyProcessor : IImageProcessing
 var proxy = new ImageProcessingProxy(new MyProcessor());
 ```
 
+Closure-bearing protocol methods and nested protocols (e.g., `ImagePipeline.IDelegate`) dispatch correctly through the proxy. `@objc optional` protocol members lower to C# default interface methods, with `Task.FromResult` bodies for async DIMs — implementers can override them or accept the default.
+
 ### Witness Table Dispatch
 
-Protocol properties and methods are dispatched through Swift's witness table mechanism:
+Protocol properties and methods on Swift-pure protocols are dispatched through Swift's witness table mechanism (implemented in `WitnessDispatchEmitter.cs` + `ProtocolProxyEmitter.SwiftObject.cs`):
+
 - **Blittable types** (Int, Bool, Double, etc.) — fully supported for getters and setters
-- **String types** — fully supported via UTF-8 slice marshalling
-- **Collection returns** (`Array<T>`, `Dictionary<K,V>`, `Set<T>`) — fully supported via heap-allocated pointer dispatch
-- **Optional existential returns** (`Optional<any Protocol>`) — fully supported via `if let` pattern dispatch
-- **Mutating methods, async** — not yet supported through witness dispatch
+- **String types** — fully supported via UTF-8 slice marshalling (`SBW_Utf8Slice`)
+- **Collection returns** (`Array<T>`, `Dictionary<K,V>`, `Set<T>`) — fully supported via heap-allocated pointer dispatch (BoundGenericReturn path)
+- **Optional existential returns** (`Optional<any Protocol>`) — fully supported via `if let` pattern dispatch (ExistentialReturn)
+- **Class and non-frozen struct returns** — supported (ARC via `Unmanaged.passRetained`, indirect buffers)
+- **Throwing members** — supported via error out-parameter pattern for several dispatch kinds
+- **Mutating methods** — emitted when the signature is otherwise dispatchable (witness accessors always load with `var existential` and call the requirement; no hard `IsMutating` gate in `ClassifyMethodDispatch`). Support for mutating requirements on *value-type* (struct) conformers exercised through `any Protocol` existentials has thin dedicated test coverage. Value-type generic conformers remain a broader blocked item in the roadmap.
+- **Async members on Swift-pure protocols** — explicitly blocked (`method.IsAsync` → `NotDispatchable` in `ClassifyMethodDispatch`). The `@objc optional` async DIM case (default interface methods) works independently of the witness table.
+
+See `MethodDispatchKind` enum and `EmitWitnessDispatchPInvokes` for the full decision matrix. The `binding-report.json` `UnsupportedSignature` / `GenericProtocolConstraint` entries capture remaining protocol-related skips.
 
 ## Async Support
 
@@ -120,6 +130,7 @@ How a Swift enum projects depends on whether it has payloads:
 - **`Int` raw-value enums** → C# `enum` with `long` underlying type. The enum's value *is* the raw value.
 - **Frozen `String` raw-value enums** → C# `enum` plus `ToRawValue`/`FromRawValue` extension helpers that bridge to the underlying strings.
 - **Enums with associated values** → C# class with static factory methods (one per case) plus `IsXxx`/`XxxValue` accessors for each payload.
+- **`Equatable` / `Hashable`** — Swift `Equatable` enums emit real `Equals`/`==`; explicit `Hashable` conformance gates a real `GetHashCode` so hash-based collections work. Conditional generic `Equatable` propagates its constraint into C# so `Equals` only compiles where Swift can dispatch.
 
 ```csharp
 // Swift: @frozen enum LogLevel: String { case debug, error }
@@ -179,7 +190,16 @@ Several libraries have dedicated iOS Simulator test apps with end-to-end runtime
 
 The generator also includes a comprehensive runtime test suite that runs on both iOS Simulator (Mono JIT) and physical device (NativeAOT), exercising the full interop surface — classes, structs, enums, protocols, closures, async, tuples, generics, SwiftUI bridging, cross-module dependencies, and ownership lifecycle.
 
-Skipped members are primarily exotic patterns: existential arguments in bound generics, Combine publishers, unsatisfied generic constraints, and compound assignment operators with no C# equivalent. The binding report (`binding-report.json`) documents exactly which members are skipped and why, broken down by member kind (methods, properties, operators, subscripts). The generated C# also includes inline `// Unsupported: {reason}` comments at each skip point.
+Skipped members are primarily exotic patterns. Authoritative per-run data lives in `binding-report.json` (and `binding-emission-report.json`) in the generator output directory. Common skip reasons observed in the test suite and validation libraries:
+
+- `SwiftUIConstraint` (by design — View types excluded)
+- `UnsupportedSignature` / `UnsupportedType` (placeholder types, unresolved cross-module, etc.)
+- `GenericProtocolConstraint` (PATs / Self requirements — see Known Limitations)
+- `AnyTypeFallback`, `UnsupportedExistential`, `UnsupportedClosure`
+- `DuplicateSignature`, `AsyncProperty` (rare)
+- Operator skips for compound assignment (`+=` etc.) and overflow shifts (`&<<`)
+
+The generated C# also includes inline `// Unsupported: {reason}` comments at each skip point for traceability.
 
 ---
 

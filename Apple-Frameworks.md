@@ -37,6 +37,8 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 
 > **Platform availability** matches what Apple ships. Some frameworks like ActivityKit and RoomPlan are iOS-only because Apple doesn't provide them on other platforms. If Apple expands availability in a future SDK, updated bindings will follow.
 
+**Update cadence.** The pre-built `SwiftBindings.Apple.*` packages are regenerated and published on each new Apple SDK train (new Xcode releases). They track the `validation-libraries.json` "apple-framework" entries and the Apple supplement package (`SwiftBindings.Apple`) carries the SDK version (e.g. 26.2.x). See the packages repo and `build/validation-libraries.json` for the exact current set and how to request additional frameworks.
+
 ---
 
 ## Using Apple Framework Bindings
@@ -44,7 +46,7 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 ### 1. Install the NuGet package
 
 ```bash
-dotnet add package SwiftBindings.Apple.WeatherKit --version 26.2.1
+dotnet add package SwiftBindings.Apple.WeatherKit --version 26.2.3
 ```
 
 ### 2. Write C# code
@@ -97,7 +99,16 @@ var oneWeek = Tips.DonationTimeRange.Weeks(1);
 
 The bindings are idiomatic C# — async methods return `Task<T>`, enums have proper cases, singletons are static properties, and memory management is handled automatically via `SafeHandle` and ARC bridging.
 
-> **Current limitation:** Swift async sequences (e.g., `Transaction.CurrentEntitlements`, `Transaction.Updates`) are exposed as Swift sequence objects with `MakeAsyncIterator()` and `NextAsync()` methods, not as `IAsyncEnumerable<T>`. You can iterate them manually, but `await foreach` is not yet supported. See [Known Limitations](Known-Limitations) for details.
+Swift `AsyncSequence` returns (e.g., `Transaction.CurrentEntitlements`, `Transaction.Updates`) lower to `IAsyncEnumerable<T>`, so `await foreach` works:
+
+```csharp
+using StoreKit2;
+
+await foreach (var entitlement in Transaction.CurrentEntitlements)
+{
+    // process verified transaction
+}
+```
 
 ### 3. Build and run
 
@@ -147,7 +158,7 @@ For example, a package built against the iOS 26.2 SDK has version **26.2.x**. Th
 
 | Package Version | Built Against | Minimum Deployment Target |
 |-----------------|---------------|---------------------------|
-| 26.2.1 | iOS/macOS/tvOS 26.2 SDK | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 |
+| 26.2.3 | iOS/macOS/tvOS 26.2 SDK | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 |
 
 The **minimum deployment target** is the oldest OS version your app can run on. The **SDK version** determines which APIs are available in the bindings. APIs introduced after the minimum deployment target are still present in the bindings, but may not be available at runtime on older OS versions. Use .NET's platform guards to check availability:
 
@@ -192,7 +203,7 @@ When a framework supports multiple platforms (like CryptoKit on iOS, macOS, Mac 
 </PropertyGroup>
 
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.Apple.CryptoKit" Version="26.2.1" />
+  <PackageReference Include="SwiftBindings.Apple.CryptoKit" Version="26.2.3" />
 </ItemGroup>
 ```
 
@@ -205,7 +216,7 @@ If your app targets multiple Apple platforms, reference the same package from ea
 ```xml
 <!-- Shared across all platform targets -->
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.Apple.WeatherKit" Version="26.2.1" />
+  <PackageReference Include="SwiftBindings.Apple.WeatherKit" Version="26.2.3" />
 </ItemGroup>
 ```
 
@@ -226,7 +237,7 @@ dotnet new swift-binding -n MyFramework
 Replace the xcframework-based setup with an Apple framework target:
 
 ```xml
-<Project Sdk="SwiftBindings.Sdk/0.9.0">
+<Project Sdk="SwiftBindings.Sdk/0.11.0">
   <PropertyGroup>
     <TargetFramework />
     <TargetFrameworks>net10.0-ios26.2;net10.0-macos26.2</TargetFrameworks>
@@ -280,8 +291,26 @@ The `SwiftAppleFrameworkTarget` item supports optional metadata for advanced sce
 | **Input** | Framework name (resolved from Xcode SDK) | `.xcframework` file |
 | **ABI source** | `.swiftinterface` via `swift-api-digester` | Binary ABI metadata from xcframework |
 | **Framework bundling** | Not needed (framework is part of the OS) | Bundled into the app via NuGet |
-| **Versioning** | Tied to Apple SDK version (e.g., 26.2.1) | Library's own version |
+| **Versioning** | Tied to Apple SDK version (e.g., 26.2.3) | Library's own version |
 | **Project item** | `<SwiftAppleFrameworkTarget>` | `<SwiftFramework>` (or auto-discovered) |
+
+---
+
+## Referencing pure-Objective-C Apple frameworks (e.g., Matter)
+
+A handful of Apple frameworks are pure Objective-C with no `.swiftinterface` — Apple ships them as Swift via the ObjC bridge. The generator recognizes these and routes type references through their .NET bindings instead of treating them as Swift modules. The list covers everything Microsoft.iOS already binds (UIKit, Foundation, CoreBluetooth, Photos, MapKit, HealthKit, …) plus **Matter**, which Microsoft.iOS does not bind.
+
+The Matter case shows up when binding **MatterSupport** (Swift), whose public surface refers to `Matter.MTRSetupPayload` and the WiFi enums `MTRNetworkCommissioningWiFiBand` / `MTRNetworkCommissioningWiFiSecurity`. The generator now auto-binds `Matter.framework` end-to-end through its ObjC pipeline (1330 classes / 21 protocols / 541 enums), so cross-module `Matter.*` references from MatterSupport resolve against the auto-generated binding — no hand-written `ApiDefinition.cs` / `StructsAndEnums.cs` needed. Point the CLI generator at the system Matter framework with `--objc`, build the resulting binding project, and reference it from your MatterSupport project:
+
+```xml
+<ProjectReference Include="..\Matter\Matter.ObjC.iOS.csproj" />
+```
+
+> **Pre-built `SwiftBindings.Apple.Matter` and `SwiftBindings.Apple.MatterSupport` packages** are not yet published — tracked in [issue #38](https://github.com/justinwojo/swift-dotnet-bindings/issues/38). The 0.11.0 generator can bind Matter via the `--objc` CLI path; packaging them as `SwiftBindings.Apple.*` entries in the table above is planned work.
+
+> **Pre-0.11.0 workflow**: earlier versions of the generator could not bind `Matter.framework` directly, so the recommended path was a hand-rolled minimal `ApiDefinition.cs` / `StructsAndEnums.cs` covering just the `MTRSetupPayload` and WiFi enums referenced by MatterSupport. If you have an existing hand-rolled Matter project from that era, you can retire it in favor of the auto-generated binding, which covers the full Matter surface rather than just the few types MatterSupport happens to use.
+
+If a future `Microsoft.iOS` workload ships a Matter binding, drop the standalone binding and reference the workload binding instead — `Matter.MTR…` will resolve through whichever assembly is in scope.
 
 ---
 

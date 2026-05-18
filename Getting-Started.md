@@ -14,6 +14,16 @@
   ```
 - A compiled **dynamic** `.xcframework` (Swift or Objective-C). Swift frameworks must be built with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. See [Troubleshooting](Troubleshooting#generator-crash-or-emptyincomplete-output) if you're unsure. ObjC frameworks work as-is. The framework type is auto-detected — no flags needed.
 
+> **Common pitfall: generator produces empty/incomplete output or crashes**
+>
+> The most frequent cause is missing ABI metadata: the xcframework was not built with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES` (required for Swift to emit `.swiftinterface` files that the parser consumes).
+>
+> - **SPM packages**: Use `spm-to-xcframework` (it forces the flag and produces a distribution-ready dynamic xcframework).
+> - **Vendor or custom SDKs**: Rebuild with the flag (or ask the vendor for a "library evolution" / "ABI-stable" build). Static `.a` archives are not supported.
+> - After a failed run, inspect `binding-report.json` and the Troubleshooting guide for `SWIFTBIND001` / skip reasons.
+>
+> The generator and SDK auto-detect Swift vs. ObjC — no extra flags required.
+
 ## Install the tooling
 
 ```bash
@@ -39,6 +49,8 @@ dotnet new swift-binding -n MyLibrary.Swift.macOS --platform macos
 dotnet new swift-binding -n MyLibrary.Swift.MacCatalyst --platform maccatalyst
 dotnet new swift-binding -n MyLibrary.Swift.tvOS --platform tvos
 ```
+
+For pre-built Apple system frameworks (WeatherKit, CryptoKit, etc.) use `--apple-framework Name` (see [Apple Frameworks](Apple-Frameworks)) — this produces a multi-TFM project.
 
 This creates a minimal project:
 
@@ -74,7 +86,7 @@ cd MyLibrary.Swift.iOS
 dotnet build
 ```
 
-This extracts ABI metadata, generates C# bindings, compiles the Swift wrapper, and builds everything into a DLL.
+This extracts ABI metadata, generates C# bindings (into `obj/<config>/<tfm>/swift-binding/`), compiles the Swift wrapper xcframework, and produces the binding DLL. Inspect `binding-report.json` and the generated `*.cs` / `*.swift` files in the intermediate dir for diagnostics or customization.
 
 ### 4. Package and consume
 
@@ -195,20 +207,26 @@ See [Customization](Customization) for the full set of CLI options.
 
 ## Building an xcframework from SPM
 
-Many Swift libraries are distributed as SPM packages rather than prebuilt xcframeworks. Use [spm-to-xcframework](https://github.com/justinwojo/spm-to-xcframework) to build them:
+Many Swift libraries are distributed as SPM packages rather than prebuilt xcframeworks. Use the companion tool [spm-to-xcframework](https://github.com/justinwojo/spm-to-xcframework) to build them:
 
 ```bash
 git clone https://github.com/justinwojo/spm-to-xcframework.git
-cd spm-to-xcframework
 
-# From a GitHub URL
-swift run spm-to-xcframework --url https://github.com/kean/Nuke --version 12.7.3
+# Run the self-contained script directly (Python 3, no Swift build needed):
+spm-to-xcframework/spm-to-xcframework https://github.com/kean/Nuke -v 12.8.0
 
-# From a local package
-swift run spm-to-xcframework --path /path/to/package
+# From a local package path:
+spm-to-xcframework/spm-to-xcframework /path/to/package
 ```
 
-The output xcframework is ready to use with Swift Bindings.
+For repeated use, add it to PATH:
+
+```bash
+export PATH="$PWD/spm-to-xcframework:$PATH"
+spm-to-xcframework https://github.com/kean/Nuke -v 12.8.0
+```
+
+The output xcframework is ready to use with Swift Bindings. See the tool's full [README](https://github.com/justinwojo/spm-to-xcframework#usage) for `--product`, `--binary`, `--include-deps`, revision pinning, and more.
 
 <details>
 <summary>Manual Xcode approach</summary>

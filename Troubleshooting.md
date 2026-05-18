@@ -346,18 +346,57 @@ The `binding-report.json` is the most useful diagnostic tool. When a binding doe
 2. Search for the type or member name
 3. Check the `skipReason` field
 
-Common skip reasons and what they mean:
+Common skip reasons (from the live `SkipReason` enum) and what they mean:
 
-| Skip Reason | What It Means | What You Can Do |
-|-------------|---------------|-----------------|
-| `UnsupportedSignature` | Parameter/return type not handled | File an issue. May need a manual Swift wrapper. |
-| `AnyTypeFallback` | Type couldn't be resolved | Check if a dependency framework is missing |
-| `SwiftUIView` | It's a SwiftUI View | Check the SwiftUI bridge output instead |
-| `SwiftUIConstraint` | Generic type parameter on a View | Can't be bound — use bridge hints to skip or template |
-| `UnsupportedClosure` | Closure pattern not supported | Simplify the callback signature if possible |
-| `GenericProtocolConstraint` | Generic constraint the generator can't express | May need manual wrapper |
-| `DuplicateSignature` | Name collision after C# projection | Automatic dedup should handle this — file an issue if it doesn't |
-| `SynthesizedCodable` | Codable `encode`/`init(from:)` pruned | By design — these are implementation details, not useful API surface |
+| Skip Reason | What It Means | Typical Action |
+|-------------|---------------|----------------|
+| `UnsupportedSignature` | A parameter or return type the generator does not yet know how to marshal | Manual Swift wrapper or file an issue |
+| `AnyTypeFallback` | A type resolved to `Swift.AnyType` because its module was not in the TypeDatabase | Add the missing dependency via `<SwiftFrameworkDependency>` or `--framework-dependency` |
+| `ModuleInternal` / `Pattern2InternalTypeReach` | `@usableFromInline internal` or `@inlinable internal` member that is not part of the public ABI | By design — these are not exported from the dylib |
+| `UnsupportedExistential` | `any Protocol` used as a parameter or return in a context the generator can't yet handle | Often needs a manual wrapper or concrete-type overload |
+| `UnsupportedClosure` | Closure shape (param count, escaping, throwing, async, generic args, etc.) not supported | Reduce to ≤4 primitive/String/class/enum args if possible |
+| `NonBlittableCallConvSwift` | Method fell back to direct `CallConvSwift` P/Invoke with a non-blittable type (SafeHandle, string, etc.) | Will be `[Obsolete]` with `SB0001` in the generated C# — works on device/NativeAOT, may crash on Mono simulator |
+| `EveryProtocolConformanceSkipped` | Protocol that only has `EveryProtocol` conformances (stdlib protocols, etc.) | Usually harmless — the protocol surface isn't usefully callable |
+| `SwiftUIView` | Type conforms to `SwiftUI.View` (or `SwiftUICore.View`) — collected for bridge instead of normal binding | Look in the generated `*.SwiftUIBridge.swift` / `*.SwiftUIBridge.cs` |
+| `SwiftUIConstraint` | Generic constraint involving `View` (or other SwiftUI protocol) on a non-View type | By design — these are skipped |
+| `GenericProtocolConstraint` / `UnsatisfiedGenericConstraint` | Protocol or generic constraint the emitter cannot yet satisfy | Manual wrapper often required |
+| `UnsupportedAsyncStream` | `AsyncSequence` / `AsyncStream` in an unsupported position | Currently only top-level `IAsyncEnumerable<T>` properties/returns are lowered |
+| `DuplicateSignature` | After C# projection two members would have the same signature | Automatic dedup usually handles it; file issue if you see a real collision |
+| `MissingWrapperSymbol` | The `@_cdecl` wrapper the generator expected was never emitted (or was stripped) | Check wrapper compilation logs; often a symptom of an earlier error |
+| `ActorIsolatedConstructor` | `init` on an actor (or `@MainActor` isolated) that the generator could not turn into an async factory | Rare; usually falls back or is skipped |
+| `StaticProtocolMember` | Static requirement on a protocol (witness tables don't support these the same way) | Usually requires a manual extension or wrapper |
+| `SynthesizedCodable` | Compiler-synthesized `Codable` / `encode` / `init(from:)` members | By design — these are implementation details, not public API surface |
+| `AncestorSkipped` | Member lives on a base type that was itself skipped | Fix the base type first |
+| `ExtensionDefault` | Default implementation from a protocol extension that the generator chose not to re-emit | Usually fine — the concrete type already has the member via the protocol |
+
+When you see a skip reason that isn't in this table, open `binding-report.json` — the `details` field often contains the exact type or signature that caused the problem.
+
+### Quick Diagnostic Checklist (when things go wrong)
+
+1. **Look at the generator exit code and logs first**
+   - Non-zero exit from the generator → hard failure (missing dependency, parse crash, etc.).
+   - `SWIFTBIND050` / `SWIFTBIND051` in the MSBuild log → wrapper compilation failed (most common real-world problem).
+
+2. **Read the two most important generated files**
+   - `binding-report.json` — exact skip reasons per member.
+   - `binding-emission-report.json` (if present) or the per-member `// Unsupported: ...` comments in the emitted `.cs`.
+
+3. **Inspect the compiled wrapper dylib** (when a P/Invoke can't find its symbol)
+   ```bash
+   nm -gU  MyLibSwiftBindings.xcframework/ios-arm64/MyLibSwiftBindings.framework/MyLibSwiftBindings | grep -i theFunctionName
+   # or
+   strings MyLibSwiftBindings.xcframework/.../MyLibSwiftBindings | grep theFunctionName
+   ```
+
+4. **For CallConvSwift / SB0001 issues on simulator**
+   - These are expected for a minority of methods. They work on device (NativeAOT) and usually on macOS. The generated C# will have an `[Obsolete]` with `DiagnosticId = "SB0001"`.
+
+5. **For "my type came out as AnyType"**
+   - The module that defines the type was never loaded into the `TypeDatabase`. Add it via dependency declaration.
+
+6. **For SwiftUI bridge not appearing**
+   - Check `binding-report.json` for `SwiftUIView` vs `SwiftUIConstraint` reasons.
+   - Bridge compilation failures appear as `SWIFTBIND052`.
 
 ---
 

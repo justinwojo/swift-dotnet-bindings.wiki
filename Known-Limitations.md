@@ -87,7 +87,7 @@ These Swift language features cannot currently be represented in the generated b
 |---------|-----|------------|
 | **Protocols with Associated Types (PATs)** | Associated types create open-ended generic requirements that don't map to C# interfaces | Use concrete types directly instead of the protocol |
 | **Protocols with Self requirements** | `Self` in protocol signatures requires the conforming type to be known at compile time | Use the concrete conforming type |
-| **Typed throws (`throws(ErrorType)`)** | Synchronous typed throws works for most patterns; async typed throws wrappers may fail Swift compilation | Untyped `throws` and synchronous typed throws methods work; a small number of async typed throws methods are skipped |
+| **Async explicit typed throws (`async throws(ErrorType)`)** | The explicit typed-throws Swift form (`throws(ErrorType)`) is bridgeable synchronously, but async wrappers for that form may fail Swift compilation in a small number of patterns | Plain `throws` and `async throws` (including Swift's implicit typed errors) surface as `SwiftException<TError>` carrying the original error type. Synchronous explicit typed throws also works. A small number of methods using `async throws(ErrorType)` explicitly are skipped. |
 | **Actor isolation enforcement** | Swift's compiler-enforced isolation model doesn't map to .NET threading | Custom actors and custom global actors bind: `nonisolated` constructors project as regular constructors, isolated constructors project as async factories, and instance members are callable. Isolation guarantees from the Swift side aren't propagated to C# — the consumer is responsible for thread affinity, just like with `@MainActor`. |
 | **Combine / `@Published`** | Reactive paradigm mismatch | Use async/await patterns instead |
 | **8+ element tuples** | C# `ValueTuple` nesting complexity | Restructure the API |
@@ -96,6 +96,8 @@ These Swift language features cannot currently be represented in the generated b
 | **Swift variadic parameter packs** (`each T`) | No C# equivalent | Permanent. Affects a handful of WeatherKit query overloads — use the array-shaped overload instead. |
 | **Result-builder DSLs marked `@_alwaysEmitIntoClient`** | No binary symbol exists to bind against | Permanent. Affects a small number of TipKit DSL items (`@RuleBuilder`, etc.); the rest of TipKit is bound. |
 | **`ActivityKit.Activity<T>.request/update/end`** | App-defined `ActivityAttributes` cannot cross the .NET ↔ Swift boundary as a generic parameter | Permanent. Other ActivityKit APIs are bound; Live Activity attributes must be authored in Swift. |
+
+**Reality check on "not yet" vs permanent:** PATs/Self requirements, variadic packs, `@_alwaysEmitIntoClient` result builders, and Activity<T> generic attributes are effectively permanent (architectural/ABI). Wider async-closure shapes, certain SIMD by-value layouts (see `[Skip]` tests in `SimdProjectionTests.cs`), and non-frozen failable inits are active work items. Many generator skips surface as `GenericProtocolConstraint`, `UnsupportedSignature`, or `SwiftUIConstraint` in `binding-report.json`.
 
 ## SafeHandle in Async P/Invoke (Mono Only)
 
@@ -115,7 +117,7 @@ Closures that take or return `Optional<any Protocol>` are skipped. The runtime m
 
 ### Existential arguments in generic containers
 
-Methods taking parameters like `Array<any Protocol>` or `Dictionary<String, any Protocol>` — a protocol existential nested inside a generic container — are skipped. Each existential in a container needs per-element boxing that the marshalling layer doesn't yet support.
+Methods taking parameters like `Array<any Protocol>` or `Dictionary<String, any Protocol>` — a protocol existential nested inside a generic container — are skipped. Each existential in a container needs per-element boxing that the marshalling layer doesn't yet support (see `ExistentialHandler`, `ConstrainedExistentialBridge.cs`, and `ExistentialBypassEmitter` for the direct-existential paths that *do* work).
 
 **Impact**: A handful of methods across libraries like Nuke and Lottie. Non-generic existential parameters (`any Protocol` directly) work.
 
@@ -129,12 +131,12 @@ When a Swift generic is instantiated with `Int`, `Bool`, `Double`, `String`, or 
 
 The generator covers the great majority of member surface across tested libraries. Beyond the generator limitations above, methods are also skipped for:
 
-- **Unsupported operators** — compound assignment (`+=`, `-=`) and overflow shift (`&<<`, `&>>`) have no C# equivalent
+- **Unsupported operators** — compound assignment (`+=`, `-=`) and overflow shift (`&<<`, `&>>`) have no C# equivalent (enforced in `OperatorHandler.IsSupportedOperator` + parser `_operators` set)
 - **Generic protocol closure signatures** — closures parameterized by a protocol's associated types
 - **Unresolved type references** — types the generator can't resolve (e.g., types from modules not included in the generation pass and not covered by cross-module extension handling) fall back to `object`
-- **Internal methods** — correctly excluded; Swift's `@usableFromInline internal` members aren't accessible from the wrapper
+- **Internal methods** — correctly excluded; Swift's `@usableFromInline internal` members aren't accessible from the wrapper (see `IsNodeModuleInternal`, `SwiftInterfaceAccessParser`)
 
-The binding report (`binding-report.json`) in the output directory documents exactly which members were skipped and why. The generator summary also prints skip counts grouped by reason.
+The binding report (`binding-report.json`) in the output directory documents exactly which members were skipped and why, with `Reason`, `Details`, source location, and recommended workaround. The generator summary also prints skip counts grouped by reason. Cross-reference [`src/docs/roadmap.md`](https://github.com/justinwojo/swift-dotnet-bindings/blob/main/src/docs/roadmap.md) (Low / Medium / Blocked sections) for deeper context on what's planned versus permanent.
 
 ## Dispose and Destroy Behavior
 

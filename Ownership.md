@@ -25,6 +25,26 @@ handle.Write(data);
 
 The `SB1001` analyzer reports an **Info**-level diagnostic for undisposed Swift class locals — a gentle reminder, not a warning.
 
+### How to inspect the generated bindings for ownership rules
+
+When you need to understand exactly what the generator decided for a particular type, look in the emitted `.cs` (usually under `obj/.../swift-binding/` for SDK users):
+
+```bash
+# In the generated binding source
+grep -n "class .* : ISwiftObject, IDisposable" MyLib.cs
+grep -n "struct .* : ISwiftStruct" MyLib.cs
+grep -n "SafeHandle\|SwiftClassHandle\|SwiftSafeHandle" MyLib.cs | head -20
+```
+
+Typical patterns you will see:
+
+- `public partial class Foo : ISwiftObject, IDisposable` → ARC class, `SwiftClassHandle<Foo>` under the hood.
+- `public partial struct Bar : ISwiftStruct` + no `Dispose` → pure frozen blittable struct (value copy, no cleanup).
+- `public partial class Baz : IDisposable` with an internal buffer + `SwiftSafeHandle` → frozen struct containing ref types (String, arrays, etc.).
+- `public partial class Qux : ISwiftObject` with no public `Dispose` (or `Dispose` is explicit) → the type is reference-counted but the generator decided users rarely need deterministic release.
+
+Protocol proxies always implement `IDisposable` (they hold a GCHandle + the Swift witness table reference).
+
 ---
 
 ## For Performance-Sensitive Code: SwiftDisposeScope
@@ -163,3 +183,15 @@ A given method routes through exactly one mechanism: `@_cdecl` wrapper (`Calling
 ### 10. Proxy/existential bridge objects must be explicitly disposable and idempotent
 
 C#-implemented protocol proxies and existential bridge objects hold native resources (witness tables, existential containers). They implement `IDisposable` and must tolerate multiple `Dispose()` calls.
+
+---
+
+## Practical Notes for Application Developers
+
+**Retain cycles**: The generator cannot break Swift retain cycles for you. If your Swift library has a classic delegate or parent/child cycle, you are responsible for the same weak-reference or explicit cleanup patterns you would use in pure Swift.
+
+**Process exit / finalizer thread**: On normal process exit the .NET finalizer thread may be suppressed. `SwiftExitGuard` (inside the runtime) detects this and skips the expensive VWT Destroy / Arc.Release calls that would otherwise run during shutdown. This is why you sometimes see "leaked" objects in crash dumps from `dotnet test` or unit test runners — they are not real leaks in a long-running app.
+
+**ISwiftStruct vs SwiftSafeHandle**: If the generated C# type is a `class` that implements `ISwiftStruct` and contains an internal `SwiftSafeHandle` or raw buffer, it came from a frozen struct that contained reference-type fields. The disposal path runs the VWT Destroy on the buffer contents. Pure value structs are projected as C# `struct` and have no-op `Dispose()`.
+
+These three distinctions (class vs struct projection, SafeHandle vs raw buffer, VWT Destroy vs Arc.Release) cover 95% of the "why is this thing not being freed when I expect?" questions.

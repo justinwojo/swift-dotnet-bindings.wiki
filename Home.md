@@ -58,6 +58,7 @@ This project is a fork of Microsoft's [`dotnet/runtimelab` (feature/swift-bindin
 - **[Supported Features](Supported-Features)** — What Swift features are covered
 - **[How Bindings Map](How-Bindings-Map)** — Side-by-side Swift → C# examples
 - **[Architecture](Architecture)** — How the generator works under the hood
+- **[FAQ](FAQ)** — Common questions, gotchas, and platform notes
 
 ## Pre-Built Packages
 

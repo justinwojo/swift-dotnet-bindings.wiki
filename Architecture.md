@@ -4,6 +4,8 @@ How the generator works under the hood. You don't need to understand any of this
 
 ## Pipeline Overview
 
+The generator does **not** have a simple linear "parse → marshal → emit" pipeline with a single Marshaler stage. The actual flow is:
+
 ```
 Swift Framework (.xcframework)
          │
@@ -12,29 +14,36 @@ Swift Framework (.xcframework)
          └── .tbd (symbol table)
          │
          ▼
-┌─────────────────────────────────────┐
-│         Generator Pipeline          │
-├─────────────────────────────────────┤
-│  1. XCFrameworkResolver             │
-│     Extracts ABI JSON, dylib, TBD  │
-│                                     │
-│  2. SwiftABIParser                  │
-│     Parses ABI JSON → type model    │
-│                                     │
-│  3. TypeDatabase                    │
-│     Resolves cross-module types     │
-│                                     │
-│  4. Marshaler                       │
-│     Decides how each type crosses   │
-│     the Swift/C# boundary           │
-│                                     │
-│  5. Emitter                         │
-│     Generates C# and Swift code     │
-│                                     │
-│  6. SwiftWrapperCompiler            │
-│     Compiles generated Swift →      │
-│     xcframework                     │
-└─────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│  1. XCFrameworkResolver                                     │
+│     Extract ABI JSON / dylib / TBD / swiftinterface         │
+├─────────────────────────────────────────────────────────────┤
+│  2. SwiftABIParser                                          │
+│     Parse the target's .abi.json against the TypeDatabase   │
+│     Produces in-memory Decl model (ModuleDecl + types)      │
+├─────────────────────────────────────────────────────────────┤
+│  3. TypeDatabase (bootstrap)                                │
+│     Created and populated before parsing — pre-loads        │
+│     built-in + dependency module databases                  │
+├─────────────────────────────────────────────────────────────┤
+│  4. ModuleProcessor                                         │
+│     Heavy pre-pass work: type categorization, conformance   │
+│     graph, name rewriting, specialization, protocol         │
+│     extension injection, etc. FinalizeType…CreateModuleDb,  │
+│     then AddModuleDatabase back into the shared TypeDb      │
+├─────────────────────────────────────────────────────────────┤
+│  5. StringEmitter + *Handler classes                        │
+│     Walks the Decl model and delegates to ClassHandler,     │
+│     MethodHandler, ProtocolHandler, ClosureEmitter,         │
+│     WitnessDispatchEmitter, SwiftUIBridgeEmitter, etc.      │
+│     Marshalling / projection decisions are interleaved      │
+│     inside the handlers and IProjectionVisitor impls.       │
+│     Emits all C# + Swift wrapper source                     │
+├─────────────────────────────────────────────────────────────┤
+│  6. SwiftWrapperCompiler + NativeThunkCompiler              │
+│     Compile generated .swift + .arm64.s →                   │
+│     {Module}SwiftBindings.xcframework                       │
+└─────────────────────────────────────────────────────────────┘
          │
          ▼
 ┌──────────────────────────────────────────┐
@@ -47,6 +56,13 @@ Swift Framework (.xcframework)
 │  {Module}.Swift.{Platform}.csproj        │
 └──────────────────────────────────────────┘
 ```
+
+**No top-level `Marshaler` component sits between parse and emit.** Marshalling logic — how a Swift type crosses the boundary, which SafeHandle or buffer struct to use, witness table dispatch vs direct P/Invoke, closure trampolines, etc. — is distributed across:
+
+- `ModuleProcessor` and its visitors
+- The various `*Handler` classes inside `StringEmitter`
+- The `ITypeProjection` / `IProjectionVisitor` implementations
+- `PInvokeEmitter`, `ClosureEmitter`, `WitnessDispatchEmitter`, etc.
 
 ## Step 1: Input Resolution
 
@@ -73,7 +89,7 @@ The parser also reads the `.swiftinterface` to detect `@inlinable internal` and 
 
 ## Step 3: Type Database
 
-The `TypeDatabase` maps Swift types to their C# representations. It handles:
+The `TypeDatabase` maps Swift types to their C# representations. It is created and populated **very early** — before the target module is even parsed — and is the single source of truth for type resolution throughout the entire run. It handles:
 
 - **Primitive types**: `Swift.Int` → `nint`, `Swift.Bool` → `bool`, etc.
 - **Foundation types**: `Foundation.URL` → `NSUrl`, `Foundation.Date` → `DateTimeOffset`
@@ -82,9 +98,19 @@ The `TypeDatabase` maps Swift types to their C# representations. It handles:
 
 The type database is stored as XML files shipped with the `SwiftBindings.Runtime` package. It's extensible — you can add custom type mappings.
 
-## Step 4: Marshaling
+## Step 4: Module Processing & Type Categorization
 
-The `Marshaler` decides how each Swift type crosses the interop boundary. Types fall into categories:
+After the target module's ABI is parsed, a `ModuleProcessor` runs a large number of pre-passes. This is where most of the "how does this Swift type become a C# type / handle / projection?" policy is decided:
+
+- Conformance graph construction
+- Generic specialization and bound-generic handling
+- Protocol extension injection
+- Name collision / nested type renaming
+- Silent tombstone registration, protocol proxy planning, etc.
+
+Only after all that processing does the module get added back into the shared `TypeDatabase` via `AddModuleDatabase`.
+
+Each type ends up tagged with a category that drives its emission shape:
 
 | Category | Swift Example | C# Strategy |
 |----------|--------------|-------------|
@@ -94,12 +120,11 @@ The `Marshaler` decides how each Swift type crosses the interop boundary. Types 
 | **Class** | Swift class | C# `class` with ARC (`SafeHandle`) |
 | **Unknown** | Unsupported type | Pruned from output |
 
-The marshaler also handles:
-- **Protocol proxy generation** — determines which protocols need C# implementation support
+There is no single `Marshaler` class — the marshalling policy is distributed across `ModuleProcessor`, the various `IHandler` implementations, and the `ITypeProjection` / visitor infrastructure invoked during emission.
 
 ## Step 5: Code Emission
 
-The `Emitter` generates both C# and Swift code. It's organized by concern:
+`StringEmitter.EmitModule` walks the Decl model and generates both C# and Swift code, delegating to a family of handlers organized by concern. Marshalling decisions (CallConvCdecl vs CallConvSwift, which wrapper symbol to call, buffer vs SafeHandle, existential boxing, closure trampolines, etc.) are made inside these handlers and the projection visitors they call:
 
 ### C# Emission
 

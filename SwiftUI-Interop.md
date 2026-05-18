@@ -65,6 +65,20 @@ Views with well-known non-View constraints are also resolved automatically:
 
 The resolved type becomes a normal bridged parameter that the C# consumer provides. Views with unknown constraints (e.g., `<T: Identifiable>`, custom protocols) fall back to template generation.
 
+### Supported SwiftUI Patterns at a Glance
+
+| Pattern | How It Works | C# Usage | Fallback / Notes |
+|---------|--------------|----------|------------------|
+| **Simple View** | Session + UIHostingController wrapper + Create/GetViewController/Free | `new MyViewSession(...); session.ViewController` | Full bridge if init params supported |
+| **Async factory / init chain** | 1–3 level constructor inference + Task + callback (cycle detection) | `await MyViewSession.CreateAsync(...)` | Template if inference fails or unsupported params |
+| **Stateful (updatable params)** | `UpdateXxx()` methods + `@Published` / ObservableObject | `session.UpdateCount(42);` re-renders SwiftUI | Closures/arrays not updatable (set-once at Create) |
+| **View modifiers** | Self-returning methods detected as chainable | `session.AnimationSpeed(2.0); session.Looping(...);` | Only primitives/String/enums; multi-param or closure modifiers → template |
+| **Closures (0–4 params)** | Void/TypedClosure trampolines + [UnmanagedCallersOnly] where possible; Result<T,E> decomposed | `onTap: () => ..., onResult: r => ...` | >4 params or existential protocol args → template |
+| **Generic `<T: View>` + known constraints** | Placeholder synthesis (EmptyView) + constraint solving (Hashable→String, Numeric→Int, etc.) | Normal params; consumer supplies resolved C# type | Unknown constraints (Identifiable, custom PAT) → template |
+| **Binding<T>** | Limited to primitives/String/raw-enum/Optional; two-way via @Published | `Binding<Bool>` etc. in init → updatable | Only certain inners |
+
+See BindingTests `SwiftUIBridge/*` tests + `Sources/SwiftBindingsTestLib/SwiftUI/*` for live examples of every row. Use `binding-report.json` (SwiftUIView vs. SwiftUIConstraint reasons) to diagnose why a particular View fell back.
+
 You can control placeholder behavior via [bridge hints](#bridge-hints):
 
 ```json

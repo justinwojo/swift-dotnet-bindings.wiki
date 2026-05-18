@@ -94,3 +94,4 @@ SwiftUI Views are automatically bridged — the generator wraps them in `UIHosti
 
 - **[Getting Started](Getting-Started)** — Install and create your first binding
 - **[Troubleshooting](Troubleshooting)** — Solutions for specific errors
+- **[Upgrading](Upgrading)** — How to move to a newer SDK / Runtime release

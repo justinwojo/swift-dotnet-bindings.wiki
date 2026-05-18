@@ -160,29 +160,56 @@ public static partial class LogLevelExtensions
 ## Protocols
 
 ```swift
-// Swift
+// Swift (pure Swift protocol — uses witness table dispatch for callers)
 public protocol ImageProcessing {
     var identifier: String { get }
     func process(_ image: UIImage) -> UIImage?
 }
+
+// Swift consumer expecting the protocol existential
+public func runPipeline(_ processor: any ImageProcessing) -> UIImage? {
+    processor.process(UIImage())
+}
 ```
 
 ```csharp
-// Generated C# — interface for type-safe usage
+// Generated C# — interface (for consuming Swift implementations)
 public interface IImageProcessing
 {
     string Identifier { get; }
     UIImage? Process(UIImage image);
 }
 
-// Generated C# — proxy for implementing the protocol from C#
+// Generated C# — proxy (for providing C# implementations to Swift)
 public partial class ImageProcessingProxy : IImageProcessing, ISwiftObject, IDisposable
 {
     public ImageProcessingProxy(IImageProcessing implementation) { ... }
 }
 ```
 
-Implement `IImageProcessing` in C#, wrap it in `ImageProcessingProxy`, and pass it to any Swift API that expects `ImageProcessing`.
+**Consuming a Swift implementation (witness dispatch path):**
+
+```csharp
+// Assume Swift code returns an existential or you receive one via API
+IImageProcessing processor = /* obtained from Swift, e.g. via factory or property */;
+string id = processor.Identifier;                 // getter → witness dispatch
+UIImage? result = processor.Process(someImage);   // method → witness dispatch (blittable/String/collection paths)
+```
+
+**Providing a C# implementation to Swift:**
+
+```csharp
+public class MyProcessor : IImageProcessing
+{
+    public string Identifier => "my-processor";
+    public UIImage? Process(UIImage image) => image;   // or more complex work
+}
+
+var proxy = new ImageProcessingProxy(new MyProcessor());
+// Pass proxy to any Swift API expecting `ImageProcessing`
+```
+
+Closure-bearing protocol methods, nested protocols, and `@objc optional` members (DIMs) are all supported. Witness dispatch P/Invokes are emitted only for dispatchable signatures (see `WitnessDispatchEmitter.ClassifyMethodDispatch` and Supported Features for the matrix).
 
 ---
 
@@ -265,7 +292,63 @@ public Task<UIImage> LoadImageAsync(NSUrl url, CancellationToken cancellationTok
 public Task ValidateAsync(CancellationToken cancellationToken = default) { ... }
 ```
 
-Async bridging uses a generated Swift wrapper with `@_cdecl` callback + `TaskCompletionSource<T>` on the C# side.
+Async methods are emitted with the standard `CancellationToken cancellationToken = default` trailing parameter (via `CancellationTaskEmitter`). The generator creates a Swift wrapper function that bridges the async boundary using a `@_cdecl` callback. The C# side uses `TaskCompletionSource<T>` to convert the callback into a standard .NET `Task`. Throwing variants surface `SwiftException<TError>`.
+
+---
+
+## Throws
+
+```swift
+// Swift
+public enum LoadError: Error { case notFound, denied(reason: String) }
+public func load(_ id: Int) throws -> Data
+public func loadAsync(_ id: Int) async throws -> Data
+```
+
+```csharp
+// Generated C# — throws bridge to SwiftException<TError>
+try
+{
+    var data = obj.Load(id);
+}
+catch (SwiftException<LoadError> ex)
+{
+    // ex.Error is the original Swift error value, not a stringified message
+    if (ex.Error.IsNotFound) { /* ... */ }
+}
+
+try
+{
+    var data = await obj.LoadAsync(id);
+}
+catch (SwiftException<LoadError> ex) { /* ... */ }
+```
+
+Plain `throws` and `async throws` surface as `SwiftException<TError>` where `TError` is the Swift error type. The original error value is preserved — handlers can pattern-match on case tags and read associated values instead of parsing strings.
+
+---
+
+## AsyncSequence
+
+```swift
+// Swift
+public var updates: AsyncStream<Update> { get }
+public static var currentEntitlements: Transaction.Transactions { get }  // AsyncSequence
+```
+
+```csharp
+// Generated C#
+public IAsyncEnumerable<Update> Updates { get; }
+public static IAsyncEnumerable<VerificationResult<Transaction>> CurrentEntitlements { get; }
+
+// Consume with await foreach
+await foreach (var entitlement in Transaction.CurrentEntitlements)
+{
+    // ...
+}
+```
+
+Swift `AsyncSequence`-typed members lower to `IAsyncEnumerable<T>` so `await foreach` works directly.
 
 ---
 
