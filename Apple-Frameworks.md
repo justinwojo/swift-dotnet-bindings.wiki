@@ -22,6 +22,8 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 | [CryptoKit](https://developer.apple.com/documentation/cryptokit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.Apple.CryptoKit` |
 | [FamilyControls](https://developer.apple.com/documentation/familycontrols) | iOS | `SwiftBindings.Apple.FamilyControls` |
 | [LiveCommunicationKit](https://developer.apple.com/documentation/livecommunicationkit) | iOS, macOS, Mac Catalyst | `SwiftBindings.Apple.LiveCommunicationKit` |
+| [Matter](https://developer.apple.com/documentation/matter) | iOS, macOS, Mac Catalyst | `SwiftBindings.Apple.Matter` |
+| [MatterSupport](https://developer.apple.com/documentation/mattersupport) | iOS, macOS, Mac Catalyst | `SwiftBindings.Apple.MatterSupport` |
 | [MusicKit](https://developer.apple.com/documentation/musickit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.Apple.MusicKit` |
 | [ProximityReader](https://developer.apple.com/documentation/proximityreader) | iOS, Mac Catalyst | `SwiftBindings.Apple.ProximityReader` |
 | [RealityFoundation](https://developer.apple.com/documentation/realityfoundation) | iOS | `SwiftBindings.Apple.RealityFoundation` |
@@ -300,15 +302,14 @@ The `SwiftAppleFrameworkTarget` item supports optional metadata for advanced sce
 
 A handful of Apple frameworks are pure Objective-C with no `.swiftinterface` — Apple ships them as Swift via the ObjC bridge. The generator recognizes these and routes type references through their .NET bindings instead of treating them as Swift modules. The list covers everything Microsoft.iOS already binds (UIKit, Foundation, CoreBluetooth, Photos, MapKit, HealthKit, …) plus **Matter**, which Microsoft.iOS does not bind.
 
-The Matter case shows up when binding **MatterSupport** (Swift), whose public surface refers to `Matter.MTRSetupPayload` and the WiFi enums `MTRNetworkCommissioningWiFiBand` / `MTRNetworkCommissioningWiFiSecurity`. The generator now auto-binds `Matter.framework` end-to-end through its ObjC pipeline (1330 classes / 21 protocols / 541 enums), so cross-module `Matter.*` references from MatterSupport resolve against the auto-generated binding — no hand-written `ApiDefinition.cs` / `StructsAndEnums.cs` needed. Point the CLI generator at the system Matter framework with `--objc`, build the resulting binding project, and reference it from your MatterSupport project:
+The Matter case shows up when binding **MatterSupport** (Swift), whose public surface refers to `Matter.MTRSetupPayload` and the WiFi enums `MTRNetworkCommissioningWiFiBand` / `MTRNetworkCommissioningWiFiSecurity`. The generator auto-binds `Matter.framework` end-to-end through its ObjC pipeline, so cross-module `Matter.*` references from MatterSupport resolve against the auto-generated binding — no hand-written `ApiDefinition.cs` / `StructsAndEnums.cs` needed. Both are pre-built; just install them from NuGet:
 
-```xml
-<ProjectReference Include="..\Matter\Matter.ObjC.iOS.csproj" />
+```bash
+dotnet add package SwiftBindings.Apple.Matter
+dotnet add package SwiftBindings.Apple.MatterSupport
 ```
 
-> **Pre-built `SwiftBindings.Apple.Matter` and `SwiftBindings.Apple.MatterSupport` packages** are not yet published — tracked in [issue #38](https://github.com/justinwojo/swift-dotnet-bindings/issues/38). The 0.11.0 generator can bind Matter via the `--objc` CLI path; packaging them as `SwiftBindings.Apple.*` entries in the table above is planned work.
-
-> **Pre-0.11.0 workflow**: earlier versions of the generator could not bind `Matter.framework` directly, so the recommended path was a hand-rolled minimal `ApiDefinition.cs` / `StructsAndEnums.cs` covering just the `MTRSetupPayload` and WiFi enums referenced by MatterSupport. If you have an existing hand-rolled Matter project from that era, you can retire it in favor of the auto-generated binding, which covers the full Matter surface rather than just the few types MatterSupport happens to use.
+The `SwiftBindings.Apple.MatterSupport` package already pulls in `SwiftBindings.Apple.Matter` transitively, so adding MatterSupport alone is enough if you only need its API; reference Matter explicitly when your own code calls `MTR…` types directly.
 
 If a future `Microsoft.iOS` workload ships a Matter binding, drop the standalone binding and reference the workload binding instead — `Matter.MTR…` will resolve through whichever assembly is in scope.
 
