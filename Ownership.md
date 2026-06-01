@@ -125,7 +125,8 @@ The `SB1001` analyzer reports an **Info**-level diagnostic for undisposed struct
 | `struct` (frozen, has reference fields) | `class` | `ISwiftStruct` | Optional (GC handles it) |
 | `struct` (frozen, all value fields) | `struct` | `ISwiftObject` | Not needed |
 | `enum` | `class` | `ISwiftObject` | Optional (GC handles it; singleton cases skip disposal) |
-| Protocol proxy | `class` | `ISwiftObject` | Recommended (holds native witness tables) |
+| Protocol existential (`any P`, `any A & B`) | `class` (protocol proxy) | `ISwiftObject` | Recommended (holds native witness tables; an owned return adopts the container's +1) |
+| `any Error` | `Swift.Foundation.AnyError` (`class`) | `ISwiftObject` | Recommended (owns the boxed error's +1; `(any Error)?` → `AnyError?`, a nullable reference) |
 
 ---
 
@@ -140,7 +141,7 @@ The `SB1001` analyzer reports an **Info**-level diagnostic for undisposed struct
 
 ---
 
-## Advanced: The 10 Boundary Ownership Rules
+## Advanced: The 11 Boundary Ownership Rules
 
 For binding authors and contributors working on the generator or runtime, the full ownership rules are documented below. These govern every generated P/Invoke boundary. Application developers do not need to know these.
 
@@ -183,6 +184,10 @@ A given method routes through exactly one mechanism: `@_cdecl` wrapper (`Calling
 ### 10. Proxy/existential bridge objects must be explicitly disposable and idempotent
 
 C#-implemented protocol proxies and existential bridge objects hold native resources (witness tables, existential containers). They implement `IDisposable` and must tolerate multiple `Dispose()` calls.
+
+### 11. Owned existential and wire-carrier returns adopt and release the payload's +1
+
+A Swift function returning an existential (`any P`, `any A & B`, or `any Error`) or a wire-carrier copy-out collection (`Array`, `Dictionary`, `Set`, `Optional`, `Result`) transfers its payload at +1. The generated wrapper adopts that retain and releases it exactly once: existential proxies and `Swift.Foundation.AnyError` release on `Dispose`/finalize — a value-witness `Destroy` through the container's own metadata, or `swift_errorRelease` for the single boxed reference behind `any Error` — and collection elements are copied into self-owning C# values as they are marshalled out, so each escapes the wire buffer owning its own retain. Borrowed existential *parameters* — receiver-callback arguments that live only for the duration of the call — stay non-owning, so the C# side never over-releases a value it does not own.
 
 ---
 

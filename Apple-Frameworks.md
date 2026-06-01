@@ -10,7 +10,7 @@ dotnet add package SwiftBindings.Apple.StoreKit2
 dotnet add package SwiftBindings.Apple.WeatherKit
 ```
 
-> **Naming.** Each Apple framework ships as `SwiftBindings.Apple.{Framework}` — the `Apple.` prefix groups the platform packages and keeps them distinct from third-party library packages like `SwiftBindings.Nuke` or `SwiftBindings.Lottie`. The C# namespace inside the package matches the Swift module (`CryptoKit`, `WeatherKit`, …) — except for `StoreKit2`, which uses an explicit suffix to avoid collision with the Microsoft.iOS `StoreKit` namespace. All Apple framework packages share a single `SwiftBindings.Apple` supplement (referenced transitively) for Swift-only value types that have no ObjC bridge — see the [versioning](#versioning) section.
+> **Naming.** Each Apple framework ships as `SwiftBindings.Apple.{Framework}` — the `Apple.` prefix groups the platform packages and keeps them distinct from third-party library packages like `SwiftBindings.Nuke` or `SwiftBindings.Lottie`. The C# namespace inside the package matches the Swift module (`CryptoKit`, `WeatherKit`, …) — except for `StoreKit2`, which uses an explicit suffix to avoid collision with the Microsoft.iOS `StoreKit` namespace. All Apple framework packages share a single `SwiftBindings.Apple` supplement (referenced transitively) for Swift-only value types that have no ObjC bridge (e.g., `Foundation.AttributedString` / `LanguageIdentifier`, `Foundation.Locale.Language`, `CryptoKit` signature types) — see the [versioning](#versioning) section.
 
 ---
 
@@ -35,7 +35,7 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 | [WeatherKit](https://developer.apple.com/documentation/weatherkit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.Apple.WeatherKit` |
 | [WorkoutKit](https://developer.apple.com/documentation/workoutkit) | iOS, macOS, Mac Catalyst | `SwiftBindings.Apple.WorkoutKit` |
 
-> **Frameworks Apple ships that are intentionally NOT in this list.** AuthenticationServices, CoreSpotlight, and SoundAnalysis are already fully bound by [`Microsoft.iOS`](https://github.com/dotnet/macios) — use those instead. AppIntents cannot be bound: its API is delivered as Swift macros + compile-time metadata that would still require the consumer to write Swift source, so a binding adds zero value. SwiftData, Observation, Swift Charts, WidgetKit, and SwiftUI itself are macro-driven or SwiftUI-bound and don't have a callable surface from C#.
+> **Frameworks Apple ships that are intentionally NOT in this list.** AuthenticationServices, CoreSpotlight, and SoundAnalysis are already fully bound by [`Microsoft.iOS`](https://github.com/dotnet/macios) — use those instead. AppIntents is intentionally **not published**: its data-modeling types (`AppEntity`, `EntityQuery`, `EntityProperty`) do compile through the generator, but the product surface — authoring an `@AppIntent` and the build-time metadata extraction (`appintentsmetadataprocessor`) that Siri / Shortcuts / Spotlight read — requires Swift source a C# app never emits, so a binding hands you data types nothing in the OS will act on. Expose App Intents from a small Swift companion target instead. SwiftData, Observation, Swift Charts, WidgetKit, and SwiftUI itself are macro-driven or SwiftUI-bound and don't have a callable surface from C#.
 
 > **Platform availability** matches what Apple ships. Some frameworks like ActivityKit and RoomPlan are iOS-only because Apple doesn't provide them on other platforms. If Apple expands availability in a future SDK, updated bindings will follow.
 
@@ -138,7 +138,7 @@ Unlike third-party library bindings that start from a pre-built `.xcframework`, 
 
 4. **Wrapper compilation** — The Swift wrapper is compiled against the Apple SDK into a small `.xcframework` that ships alongside the C# bindings.
 
-5. **Multi-slice packaging** — For iOS and tvOS packages, the SDK builds both device and simulator wrapper slices (both `arm64`) and merges them into a single xcframework, so one NuGet package works for both development (simulator) and release (device) builds. macOS and Mac Catalyst packages carry a single `arm64` wrapper slice since those platforms don't have a simulator.
+5. **Multi-slice packaging** — For iOS and tvOS packages, the SDK builds device and simulator wrapper slices and merges them into a single xcframework, so one NuGet package works for both development (simulator) and release (device) builds. The simulator slices are universal (`arm64` + `x86_64`), and the macOS / Mac Catalyst slices carry both `arm64` and `x86_64` — so Intel Macs and x64 simulators resolve a matching native slice with no consumer configuration. See [CPU Architectures](Known-Limitations#cpu-architectures-apple-silicon-and-intel-x86_64) for the one Mac Catalyst x64 caveat (it defaults to the Mono interpreter).
 
 The end result is a NuGet package that contains the C# bindings and the compiled Swift wrapper. The Apple framework itself is already on the device — it doesn't need to be bundled.
 
@@ -193,6 +193,8 @@ Apple framework bindings use .NET's Target Framework Moniker (TFM) system to sup
 | `net10.0-macos26.2` | macOS desktop | Native macOS apps |
 | `net10.0-maccatalyst26.2` | Mac Catalyst | iPad apps running on Mac |
 | `net10.0-tvos26.2` | Apple TV | tvOS apps |
+
+> **CPU architectures.** Each package ships both `arm64` (Apple Silicon) and `x86_64` (Intel) native slices, so the same TFM works on both Mac generations and on Intel simulators with no extra configuration. The one caveat: `net10.0-maccatalyst` apps on Intel default to the Mono interpreter. See [CPU Architectures](Known-Limitations#cpu-architectures-apple-silicon-and-intel-x86_64).
 
 ### How it works in practice
 

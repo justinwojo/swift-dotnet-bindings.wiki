@@ -2,6 +2,34 @@
 
 When a new version of Swift Bindings is released, follow these steps to update your tooling.
 
+## 0.12.0 highlights and breaking changes
+
+0.12.0 is a large release on top of 0.11.x. The headline additions:
+
+- **Intel `x86_64` support** — the packaging pipeline now produces native wrapper slices for `osx-x64`, `maccatalyst-x64`, `iossimulator-x64`, and `tvossimulator-x64` alongside `arm64`. Pre-built `SwiftBindings.Apple.*` packages ship both architectures; your own bindings get an `x86_64` slice automatically when the source xcframework includes one. Most consumers need no changes. `net10.0-maccatalyst` apps running on Intel/Rosetta default to the Mono interpreter; see [CPU Architectures](Known-Limitations#cpu-architectures-apple-silicon-and-intel-x86_64).
+- **KeyPath support** — Swift's five KeyPath types are bound (see [Supported Features](Supported-Features#keypaths)).
+- **MusicKit** — the `MusicLibraryRequest` KeyPath-keyed filter/sort surface is now bound (unblocked by the new KeyPath support) in the `SwiftBindings.Apple.MusicKit` package, and the shared `SwiftBindings.Apple` supplement now also carries `Foundation.AttributedString` / `LanguageIdentifier`.
+- **Existential/error ownership fixes** — owned `any P` / `any A & B` / `any Error` returns and copy-out collection returns now release their payload exactly once, closing several leaks.
+
+> ### ⚠️ Breaking change: `any Error` is now a reference type
+>
+> `Swift.Foundation.AnyError` changed from a value `struct` to a sealed `class`, so that an `any Error` value crossing the boundary releases its boxed retain automatically. As a result:
+>
+> - **`(any Error)?` now maps to `AnyError?` as a *nullable reference*, not `Nullable<AnyError>`.** Test it with `is null` / `is not null`, not `.HasValue` / `.Value`.
+> - **`AnyError` is now `IDisposable`** and owns the boxed error's retain — dispose it (or `using`) when you take ownership of a returned error. The `SB1001` analyzer flags an undisposed owned local.
+>
+> ```csharp
+> // Before (0.11.x — value struct)
+> AnyError? err = obj.LastError();
+> if (err.HasValue) Console.WriteLine(err.Value.LocalizedDescription);
+>
+> // After (0.12.0 — nullable reference, disposable)
+> using AnyError? err = obj.LastError();
+> if (err is not null) Console.WriteLine(err.LocalizedDescription);
+> ```
+>
+> See [How Bindings Map — Errors as values](How-Bindings-Map#errors-as-values-any-error) and [Ownership](Ownership) for details.
+
 ## 1. Update the project template
 
 ```bash
@@ -18,13 +46,13 @@ Open each binding project's `.csproj` and update the SDK version:
 
 ```xml
 <!-- Before -->
-<Project Sdk="SwiftBindings.Sdk/0.10.0">
+<Project Sdk="SwiftBindings.Sdk/0.11.0">
 
 <!-- After -->
-<Project Sdk="SwiftBindings.Sdk/0.11.0">
+<Project Sdk="SwiftBindings.Sdk/0.12.0">
 ```
 
-The SDK automatically references the matching version of `SwiftBindings.Runtime`, so updating the SDK version is all you need — the runtime updates automatically. Generated csprojs declare a bounded `PackageReference` range on `SwiftBindings.Runtime` (e.g., `[0.11.0, 0.12.0)` for SDK 0.11.x) so consumers stay ABI-compatible across runtime patch releases without forced republishes.
+The SDK automatically references the matching version of `SwiftBindings.Runtime`, so updating the SDK version is all you need — the runtime updates automatically. Generated csprojs declare a bounded `PackageReference` range on `SwiftBindings.Runtime` (e.g., `[0.12.0, 0.13.0)` for SDK 0.12.x) so consumers stay ABI-compatible across runtime patch releases without forced republishes.
 
 > **`SwiftBindings.Apple` supplement.** When binding Apple frameworks (CryptoKit, StoreKit 2, WeatherKit, …), the per-framework packages — `SwiftBindings.Apple.CryptoKit`, `SwiftBindings.Apple.StoreKit2`, etc. — reference a single shared [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) supplement transitively. The supplement carries Swift-only value types that have no ObjC bridge (e.g., `Foundation.Locale.Language`, `CryptoKit.P256.Signing.ECDSASignature`) and tracks the Apple SDK train (`{iOS-major}.{iOS-minor}.{revision}`, e.g., `26.2.3`) on its own cadence — the SDK/Runtime/Templates trio still follows semver. See [Apple Frameworks](Apple-Frameworks) for details.
 

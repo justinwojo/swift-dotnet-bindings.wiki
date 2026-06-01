@@ -12,6 +12,8 @@
 | **Generics** | Bound generics | `Array<Int>`, `Optional<String>`, generic classes/enums. Unbound type parameters in properties/methods/constructors. |
 | **Actors** | C# class | `@MainActor`-isolated members emitted as synchronous C# APIs (consumer manages thread affinity). Custom actors and custom global actors are bound: `nonisolated` constructors project as regular constructors, isolated constructors project as async factory methods, and non-init members (properties, methods) on resolvable actor types are emitted via `CallConvSwift`. Isolation is not enforced at the C# boundary. |
 | **Existential containers** | `any Protocol` → interface | Protocol composition types supported. Concrete types can be boxed into existentials via `IExistentialBoxable`. |
+| **KeyPaths** | `AnyKeyPath` / `PartialKeyPath<T>` / `KeyPath<T,V>` / `WritableKeyPath<T,V>` / `ReferenceWritableKeyPath<T,V>` | Swift's five-class KeyPath hierarchy projects as a matching C# class hierarchy. KeyPath values returned from or passed to Swift round-trip through an opaque handle. See [KeyPaths](#keypaths) for the C#-origination limitation. |
+| **SIMD vectors** | C# struct | `SIMD2`/`SIMD3`/`SIMD4`/… and the `simd_*` typealiases project as blittable structs and round-trip as values and inside containers. |
 
 ## Members
 
@@ -102,7 +104,7 @@ var image = await pipeline.LoadImageAsync(url);
 
 The generator creates a Swift wrapper function that bridges the async boundary using a `@_cdecl` callback. The C# side uses `TaskCompletionSource<T>` to convert the callback into a standard .NET `Task`.
 
-Supported async return types: `void`, primitives, `String`, `Array<T>`, classes, enums, structs.
+Supported async return types: `void`, primitives, `String`, `Array<T>`, classes, enums, structs, and opaque-existential returns (`async -> some Protocol` / `async throws -> some Protocol`), which surface as the protocol's C# interface.
 
 ## Closures
 
@@ -121,6 +123,34 @@ obj.OnComplete((count, success) => {
 - **Synchronous throwing closures** — callback-based bridging
 - **`async throws` closure parameters** — 0–3 args with primitive return, plus zero-arg `Foundation.Data` return, bridged through `AsyncClosureHelper` / `DataAsyncClosureHelper` (`CheckedThrowingContinuation` on the Swift side). C# exceptions surface as `SwiftBindingsBridgeError` on the Swift side.
 - **`async` (non-throwing) closure parameters** — 0–3 args with primitive return; C# exceptions terminate the process via `Environment.FailFast` (matches Swift's no-error contract).
+
+## KeyPaths
+
+Swift's five-class KeyPath hierarchy projects as a matching C# class hierarchy in the `Swift` namespace, preserving the subtype relationships:
+
+| Swift | C# |
+|-------|----|
+| `AnyKeyPath` | `Swift.AnyKeyPath` |
+| `PartialKeyPath<Root>` | `Swift.PartialKeyPath<TRoot>` |
+| `KeyPath<Root, Value>` | `Swift.KeyPath<TRoot, TValue>` |
+| `WritableKeyPath<Root, Value>` | `Swift.WritableKeyPath<TRoot, TValue>` |
+| `ReferenceWritableKeyPath<Root, Value>` | `Swift.ReferenceWritableKeyPath<TRoot, TValue>` |
+
+As in Swift, `WritableKeyPath<T,V>` *is a* `KeyPath<T,V>` and `ReferenceWritableKeyPath<T,V>` *is a* `WritableKeyPath<T,V>` via C# inheritance — so a read-only `KeyPath` parameter accepts a writable one, but not vice versa. Equality and hashing are **value-based** (they dispatch to Swift's `AnyKeyPath.==` / `hashValue`), not pointer identity, so a KeyPath compares equal to a value-equal KeyPath produced anywhere.
+
+There are two directions, and they behave differently:
+
+- **OUT (KeyPath flows from Swift to C#)** — a KeyPath returned from a method or read from a property round-trips as an opaque handle. You can hold it, compare it, and pass it back into other Swift APIs.
+- **IN (C# supplies the KeyPath)** — Swift's runtime exposes no API to *construct* a KeyPath from raw components, so **C# cannot originate a KeyPath at runtime.** Instead, the generator emits typed singletons for the closed conformers it can see at generation time — one `static readonly` field per `(Root, property, Value)` — backed by a Swift trampoline that holds the `\.path` literal. You select from those rather than building one:
+
+```csharp
+// Swift: request.filter(matching: \.title, contains: "love")
+request.Filter(AlbumLibraryFilterKeyPaths.Title, contains: "love");   // generated typed singleton
+```
+
+The generated singleton container is named `{Conformer}{Bag}KeyPaths` (e.g. `AlbumLibraryFilterKeyPaths`), with one `static readonly` field per property.
+
+> **C#-origination limitation.** Because the IN path depends on generator-emitted singletons, KeyPaths only work for properties on conformers the generator can enumerate **at binding-generation time**. Conformer enumeration does not cross assembly boundaries: a KeyPath-keyed API on a generic Swift type only gets singletons for conformers bound *in the same package*. If your own C# types need KeyPath-keyed Swift APIs, the conformer must be co-bound — there is no runtime fallback. See [Known Limitations — KeyPath origination from C#](Known-Limitations#keypath-origination-from-c).
 
 ## Enum Support
 
@@ -184,7 +214,7 @@ The generator auto-detects pure ObjC frameworks and runs the ObjC pipeline, emit
 
 The generator produces 0 errors across a broad suite of production libraries — Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, the full Stripe family, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the Firebase/Google SDK family, SDWebImage, CocoaLumberjack, MBProgressHUD, and more. Both the source xcframeworks and the generated Swift wrapper xcframeworks compile cleanly across the suite.
 
-In addition, a growing set of **Apple system frameworks** bind end-to-end on every platform Apple ships them on (iOS, macOS, Mac Catalyst, tvOS where applicable) — StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, ActivityKit, RealityKit, and RealityFoundation. Pre-built NuGet packages ship as `SwiftBindings.Apple.{Framework}` — see [Apple Frameworks](Apple-Frameworks).
+In addition, a growing set of **Apple system frameworks** bind end-to-end on every platform Apple ships them on (iOS, macOS, Mac Catalyst, tvOS where applicable) — StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, ActivityKit, RealityKit, and RealityFoundation. Pre-built NuGet packages ship as `SwiftBindings.Apple.{Framework}` — see [Apple Frameworks](Apple-Frameworks). Supporting these are Foundation conveniences carried by the shared `SwiftBindings.Apple` supplement: `AttributedString` / `LanguageIdentifier` value types (UTF-8 byte-buffer ABI) and key-value observing — Swift `@objc dynamic` properties get generated `Observe{Property}(…)` helpers that bridge KVO change notifications to C# callbacks.
 
 Several libraries have dedicated iOS Simulator test apps with end-to-end runtime validation in the [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo, covering Nuke (pipeline, caching, async image loading), Lottie (animation playback, view bridging, modifiers), BlinkID (recognizer setup, result handling) and BlinkID UX (overlay, delegate callbacks), and Stripe (payment intent, SDK configuration).
 

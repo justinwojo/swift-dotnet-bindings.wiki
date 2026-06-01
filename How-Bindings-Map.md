@@ -328,6 +328,27 @@ Plain `throws` and `async throws` surface as `SwiftException<TError>` where `TEr
 
 ---
 
+## Errors as values (`any Error`)
+
+A *thrown* error becomes a `SwiftException<TError>` (above). An error that crosses the boundary as a **value** — `any Error`, returned or passed rather than thrown — is different: it surfaces as `Swift.Foundation.AnyError`, a disposable reference type wrapping the boxed Swift error.
+
+```swift
+// Swift
+public func lastError() -> (any Error)?
+public func describe(_ error: any Error) -> String
+```
+
+```csharp
+// Generated C#
+using AnyError? err = obj.LastError();      // (any Error)? → AnyError? (nullable reference)
+if (err is not null)
+    Console.WriteLine(err.LocalizedDescription);
+```
+
+`AnyError` owns the boxed error's retain and releases it on `Dispose()`/finalization, so dispose it (or use `using`) when you take ownership of a returned error — the same rule as any other owned Swift value. Two things to note if you used an earlier preview: `(any Error)?` is a **nullable reference** (`AnyError?`), so test with `is null` / `is not null`, not `.HasValue`/`.Value`; and `AnyError` is `IDisposable`, so the `SB1001` analyzer flags an undisposed owned local.
+
+---
+
 ## AsyncSequence
 
 ```swift

@@ -34,11 +34,17 @@ Yes. The generated NuGet packages are standard .NET libraries targeting Apple pl
 - **Mac Catalyst**
 - **tvOS** (device + simulator)
 
+Both CPU architectures are covered: `arm64` (Apple Silicon) and `x86_64` (Intel). Pre-built `SwiftBindings.Apple.*` packages ship both native slices, so the same package works on Intel Macs, Rosetta, and x64 simulators with no extra configuration; for your own bindings the SDK emits an `x86_64` slice automatically when the source xcframework includes one. The one runtime caveat is that `net10.0-maccatalyst` apps on Intel default to the Mono interpreter — see [Known Limitations: CPU Architectures](Known-Limitations#cpu-architectures-apple-silicon-and-intel-x86_64).
+
 The generator itself runs on macOS only (it requires Xcode tooling). The generated bindings target whichever Apple platform you choose.
 
 ### Does this require .NET 10?
 
 Yes. Swift Bindings targets `net10.0-*` TFMs and requires the .NET 10 SDK with the appropriate platform workload installed.
+
+### What about .NET 11 and CoreCLR?
+
+.NET 11 introduces the CoreCLR runtime on mobile platforms (iOS and Android). It is our intention to support CoreCLR-based Swift bindings before .NET 11 reaches general availability (GA). No implementation work has landed on this yet — it's a stated direction, not a shipped capability — but CoreCLR binding support will be developed and supported ahead of the .NET 11 GA release. (Today, generated bindings run on Mono on the iOS Simulator and NativeAOT on device, and CoreCLR already backs native macOS builds.)
 
 ---
 

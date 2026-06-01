@@ -133,7 +133,7 @@ The same generated bindings work on both Mono and NativeAOT without code changes
 └───────────────────────────────┘     └───────────────────────────────┘
 ```
 
-Methods that can't receive thunks or wrappers (method-level generics, optional existentials, cross-module extensions) are annotated with `[Obsolete(DiagnosticId = "SB0001")]` — auto-suppressed in NativeAOT builds via `SwiftBindingsInteropMode`.
+Methods and constructors that can't receive thunks or wrappers (method-level generics, optional existentials, cross-module extensions, certain generic-host constructors, Swift variadic-pack / result-builder wrappers, and return-type-only overloads) are annotated with `[Obsolete(DiagnosticId = "SB0001")]` — auto-suppressed in NativeAOT builds via `SwiftBindingsInteropMode`. The `SB0001` surface is kept tight on purpose: the generator routes as many generic-host constructors as it can through normalized `@_cdecl` shims (which drop `SB0001` and work on Mono too), and reserves the marker for the shapes that genuinely require the direct `CallConvSwift` fallback — so on a Mono build you get a build-time warning rather than a runtime crash.
 
 ## Device Publish Workflow
 
@@ -186,6 +186,10 @@ This means:
 - **Release/production** → Device (NativeAOT) — full API access, no JIT limitations
 
 > **macOS note:** macOS native builds use CoreCLR, which handles `CallConvSwift` correctly. The @_cdecl wrappers and native thunks still provide value for patterns that require C-compatible calling conventions (non-blittable types, custom float-field structs). NativeAOT is available for macOS but not required for correct operation.
+
+### CPU architectures (Apple Silicon and Intel x86_64)
+
+Pre-built `SwiftBindings.Apple.*` packages ship native wrapper slices for both `arm64` and `x86_64`, so the `osx-x64`, `maccatalyst-x64`, `iossimulator-x64`, and `tvossimulator-x64` runtime identifiers resolve a matching slice with no extra configuration. (For your own bindings, the SDK emits an `x86_64` slice automatically when the source xcframework includes one; an `arm64`-only source yields an `arm64`-only wrapper.) `osx-x64` runs on CoreCLR (natively on Intel Macs, under Rosetta on Apple Silicon). The one architecture-specific runtime caveat: **`net10.0-maccatalyst` apps on Intel default to the Mono interpreter** (the Mono x64 JIT has open calling-convention defects on this target), which the SDK applies automatically. Opt back into the JIT — at your own risk — with `<SwiftBindingsMacCatalystX64UseJit>true</SwiftBindingsMacCatalystX64UseJit>`. See [Known Limitations — CPU Architectures](Known-Limitations#cpu-architectures-apple-silicon-and-intel-x86_64) for the full breakdown.
 
 ### DllImportResolver Conflict
 

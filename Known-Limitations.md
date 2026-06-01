@@ -7,9 +7,27 @@ The generator has been validated against a broad suite of real-world Swift and O
 - **macOS only** — the generator requires Apple platform tools (`swift-frontend`, `swiftc`, `xcodebuild`)
 - **Xcode required** — for both binding authors and app builders (this is a .NET Apple platform requirement, not specific to Swift Bindings)
 - **.NET 10.0** — targets `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, and `net10.0-tvos`
+- **CPU architectures** — both `arm64` (Apple Silicon) and `x86_64` (Intel Macs, Rosetta, x64 simulators); see [CPU Architectures](#cpu-architectures-apple-silicon-and-intel-x86_64) below for the one `x86_64` caveat
 - **Dynamic xcframeworks only** — static libraries (`.a` archives) are not supported
 - **Apple platforms only** — no Windows/Linux support (these are Apple-specific frameworks)
 - **tvOS** — generator, SDK, workload, and end-to-end runtime test infrastructure are complete
+
+## CPU Architectures (Apple Silicon and Intel x86_64)
+
+The toolchain supports both `arm64` (Apple Silicon) and `x86_64` (Intel) across four `x86_64` runtime identifiers: `osx-x64` (Intel Macs — runs natively on CoreCLR on Intel hardware, and under Rosetta on an Apple Silicon host, which is how it's validated end-to-end), `maccatalyst-x64`, `iossimulator-x64`, and `tvossimulator-x64`. The native thunk emitter produces SysV AMD64 thunks alongside the ARM64 ones, and six stdlib generic-collection mutating operations route through clang `swiftcall` C wrappers because their `CallConvSwift` signatures aren't blittable through .NET on x64.
+
+**Which packages actually ship an `x86_64` slice:**
+
+- **Pre-built Apple framework packages** (`SwiftBindings.Apple.*`) ship both `arm64` and `x86_64` slices, so they work on Intel and Apple Silicon with no consumer configuration — Apple's SDK slices always include `x86_64`.
+- **Your own third-party bindings** follow the SDK's default `auto` architecture selection (`SwiftTargetArchitectures`): the generated wrapper is a fat `arm64+x86_64` wrapper **when the source `.xcframework` includes an `x86_64` slice**, and `arm64`-only when the source is `arm64`-only. If you consume an `arm64`-only binding from an `x86_64` runtime identifier, the build fails loud (the slicer reports the platform matched but the CPU arch is missing) rather than silently mismatching. To cover Intel, ensure the source xcframework includes an `x86_64` slice for the relevant platform.
+
+> **Mac Catalyst on `x86_64` defaults to the Mono interpreter.** The Mono **x64** JIT has confirmed crashes during Swift interop on the `maccatalyst-x64` runtime identifier (tracked upstream as `upstream-issue-04`; the same code runs cleanly on `osx-x64` under the same Rosetta layer). To keep `net10.0-maccatalyst` apps stable on Intel/Rosetta, every binding package's `.targets` defaults `MtouchInterpreter` and `UseInterpreter` to interpreter mode on this RID — you'll see a build message announcing it. The other RIDs use the normal JIT path. To opt `maccatalyst-x64` back into the JIT (not recommended — it will crash until the upstream fix lands), set:
+>
+> ```xml
+> <PropertyGroup>
+>   <SwiftBindingsMacCatalystX64UseJit>true</SwiftBindingsMacCatalystX64UseJit>
+> </PropertyGroup>
+> ```
 
 ## Build Requirements for Swift Libraries
 
@@ -97,7 +115,7 @@ These Swift language features cannot currently be represented in the generated b
 | **Result-builder DSLs marked `@_alwaysEmitIntoClient`** | No binary symbol exists to bind against | Permanent. Affects a small number of TipKit DSL items (`@RuleBuilder`, etc.); the rest of TipKit is bound. |
 | **`ActivityKit.Activity<T>.request/update/end`** | App-defined `ActivityAttributes` cannot cross the .NET ↔ Swift boundary as a generic parameter | Permanent. Other ActivityKit APIs are bound; Live Activity attributes must be authored in Swift. |
 
-**Reality check on "not yet" vs permanent:** PATs/Self requirements, variadic packs, `@_alwaysEmitIntoClient` result builders, and Activity<T> generic attributes are effectively permanent (architectural/ABI). Wider async-closure shapes, certain SIMD by-value layouts (see `[Skip]` tests in `SimdProjectionTests.cs`), and non-frozen failable inits are active work items. Many generator skips surface as `GenericProtocolConstraint`, `UnsupportedSignature`, or `SwiftUIConstraint` in `binding-report.json`.
+**Reality check on "not yet" vs permanent:** PATs/Self requirements, variadic packs, `@_alwaysEmitIntoClient` result builders, and Activity<T> generic attributes are effectively permanent (architectural/ABI). Wider async-closure shapes, certain SIMD by-value register layouts (the `[Skip]` tests in `SimdProjectionTests.cs` — SIMD and `ClosedRange` *container* round-tripping itself now works), and non-frozen failable inits are active work items. Many generator skips surface as `GenericProtocolConstraint`, `UnsupportedSignature`, or `SwiftUIConstraint` in `binding-report.json`.
 
 ## SafeHandle in Async P/Invoke (Mono Only)
 
@@ -123,9 +141,15 @@ Methods taking parameters like `Array<any Protocol>` or `Dictionary<String, any 
 
 ### Primitive types in generic constraints
 
-When a Swift generic is instantiated with `Int`, `Bool`, `Double`, `String`, or `URL`, the C# binding fails because these map to .NET primitives (`long`, `bool`, `double`) or Foundation types (`NSUrl`) that can't implement the required `ISwiftObject` interface.
+C# primitives (`Int` → `nint`, `Bool` → `bool`, `Double` → `double`) and frozen value types can now be used as generic arguments to PAT- or `Self`-constrained Swift types (e.g. `IntentParameter<Int>`, `EquatableContainer<Int>`) — the generator drops its `where T : ISwiftObject` seed when the type's conformances all resolve through Swift's descriptor-symbol metadata path. A generic parameter that genuinely needs a Swift *class* witness object (a method-`Self`-only protocol) still can't take a primitive or value-type argument, and `URL` → `NSUrl` still can't satisfy `ISwiftObject`.
 
-**Impact**: Rare in practice.
+**Impact**: Rare in practice; the common `IntentParameter<Int>`-style shapes bind.
+
+### KeyPath origination from C#
+
+Swift's five KeyPath types (`AnyKeyPath`, `PartialKeyPath`, `KeyPath`, `WritableKeyPath`, `ReferenceWritableKeyPath`) are bound — see [Supported Features](Supported-Features#keypaths). A KeyPath *returned* from Swift round-trips as an opaque handle. A KeyPath *originated in C#* (to pass into a Swift API) cannot be constructed at runtime — Swift exposes no public runtime KeyPath constructor — so the generator emits typed singleton fields (`{Conformer}{Bag}KeyPaths.PropertyName`, e.g. `AlbumLibraryFilterKeyPaths.Title`) over generator-emitted Swift trampolines for the closed conformers it can see at generation time. **Those conformer types must live in the same binding/library as the generated code**: an `AppEntity`/`AppIntent`-style conformer defined in a *separate* consumer assembly that references a pre-built binding is not visible to singleton emission.
+
+**Impact**: KeyPath-keyed APIs (e.g. MusicKit `MusicLibraryRequest` filter/sort) work when the relevant conformers are co-bound. App-defined conformers in a downstream assembly are not.
 
 ## Coverage Gaps
 

@@ -49,7 +49,7 @@ View initializer parameters are automatically bridged:
 | Enums (associated values) | `enum Action { case bold }` | Via opaque pointer (same ABI as non-frozen structs) |
 | Classes | Reference types | Via opaque pointer |
 | Structs | Non-frozen and frozen-with-memory structs | Via opaque pointer with `.pointee` reconstruction |
-| Binding<T> | `Binding<Bool>`, `Binding<Int>` | Primitive, String, and raw-value enum inner types; updates via `@Published` state |
+| Binding<T> | `Binding<Bool>`, `Binding<Int>`, `Binding<MyCodableStruct>` | Primitive, String, raw-value enum, and `Optional<T>` inner types — plus `Binding<CodableStruct>` (a non-frozen, non-generic struct conforming to `Codable`, marshalled as JSON UTF-8 and decoded onto `@Published` state). Updates flow via `@Published` state |
 | Array<T> | `[Int]`, `[MyEnum]` | Primitive and raw-value enum elements; passed as pointer + count |
 | Image | `SwiftUI.Image` | Bridged as String (SF Symbol name); wrapper constructs `Image(systemName:)` |
 | Optionals | `Optional<T>` for all above types | Fully supported |
@@ -75,7 +75,7 @@ The resolved type becomes a normal bridged parameter that the C# consumer provid
 | **View modifiers** | Self-returning methods detected as chainable | `session.AnimationSpeed(2.0); session.Looping(...);` | Only primitives/String/enums; multi-param or closure modifiers → template |
 | **Closures (0–4 params)** | Void/TypedClosure trampolines + [UnmanagedCallersOnly] where possible; Result<T,E> decomposed | `onTap: () => ..., onResult: r => ...` | >4 params or existential protocol args → template |
 | **Generic `<T: View>` + known constraints** | Placeholder synthesis (EmptyView) + constraint solving (Hashable→String, Numeric→Int, etc.) | Normal params; consumer supplies resolved C# type | Unknown constraints (Identifiable, custom PAT) → template |
-| **Binding<T>** | Limited to primitives/String/raw-enum/Optional; two-way via @Published | `Binding<Bool>` etc. in init → updatable | Only certain inners |
+| **Binding<T>** | Primitives/String/raw-enum/Optional via @Published; `Binding<CodableStruct>` via JSON round-trip onto @Published state | `Binding<Bool>`, `Binding<MyCodableStruct>` etc. in init → updatable | `Binding<BoundType>` and non-Codable struct inners deferred |
 
 See BindingTests `SwiftUIBridge/*` tests + `Sources/SwiftBindingsTestLib/SwiftUI/*` for live examples of every row. Use `binding-report.json` (SwiftUIView vs. SwiftUIConstraint reasons) to diagnose why a particular View fell back.
 
@@ -192,12 +192,14 @@ The bridge produces a standard `UIViewController`, which .NET MAUI can embed via
 // In a MAUI page
 var session = new MySwiftViewSession(onAction: HandleAction);
 
-// Get the native UIViewController
-var nativeVC = Runtime.GetNSObject<UIViewController>(session.ViewController);
+// session.ViewController is already a typed UIKit.UIViewController? — no GetNSObject wrap needed
+var nativeVC = session.ViewController;
 
 // Present it however your app needs
 PresentViewController(nativeVC, animated: true, completionHandler: null);
 ```
+
+> **`ViewController` vs `GetViewController()`.** The session exposes both: the typed `ViewController` property (a non-owning `UIKit.UIViewController?` managed peer, available on iOS / tvOS / Mac Catalyst — the platforms where `UIKit` exists) and the raw `GetViewController()` accessor returning the underlying `IntPtr`. Prefer the typed property; reach for the `IntPtr` only when you need the raw handle. The controller is a non-owning peer over a native object the Swift session keeps alive — embedding it in a UIKit / MAUI hierarchy transfers ownership to the retaining parent, so an embedded controller stays valid after the session is disposed, but an un-embedded one must not be used past `Dispose()`.
 
 ## What's Not Supported
 

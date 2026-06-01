@@ -42,9 +42,11 @@ The generator covers the full breadth of Swift's type system:
 
 - Classes with ARC, structs (frozen and non-frozen), enums with associated values
 - Protocols with interface generation, proxy classes, and witness table dispatch
-- Generics, async/await, closures, tuples, operators, subscripts
+- Generics, async/await, closures, tuples, operators, subscripts, KeyPaths, SIMD vectors
 - SwiftUI Views via automatic UIHostingController bridge generation
 - Idiomatic type conversions (`String` → `string`, `Array<T>` → `IReadOnlyList<T>`, `Optional<T>` → `T?`, `UnsafeMutableRawBufferPointer` → `Span<byte>`)
+
+Bindings run on both Apple Silicon (`arm64`) and Intel (`x86_64`): pre-built `SwiftBindings.Apple.*` packages ship both native slices, and for your own bindings the SDK emits an `x86_64` slice automatically whenever the source xcframework includes one.
 
 ## Validated Against Real Libraries
 
