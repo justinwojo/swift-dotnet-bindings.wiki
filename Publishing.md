@@ -9,6 +9,7 @@ When you run `dotnet pack` on a binding project, the SDK produces a `.nupkg` con
 | Contents | NuGet Path | Purpose |
 |----------|-----------|---------|
 | C# bindings DLL | `lib/net10.0-ios26.2/` | Managed assembly with P/Invoke declarations and type wrappers |
+| ObjC companion DLL *(mixed frameworks only)* | `lib/net10.0-ios26.2/` | bgen-compiled managed binding for the framework's Objective-C surface, embedded automatically so a single `PackageReference` delivers both the Swift and ObjC APIs (no separate companion package) |
 | Source xcframework | `runtimes/ios-arm64/native/MyLibrary.xcframework/` | Original Swift library (device + simulator slices) |
 | Wrapper xcframework | `runtimes/ios-arm64/native/MyLibrarySwiftBindings.xcframework/` | Compiled Swift wrapper (async, constructors, protocol dispatch) |
 | Bridge xcframework | `runtimes/ios-arm64/native/MyLibraryBridge.xcframework/` | SwiftUI bridge (only present if SwiftUI views were detected) |
