@@ -18,6 +18,7 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 
 | Framework | Platforms | NuGet Package |
 |-----------|-----------|---------------|
+| [ActivityKit](https://developer.apple.com/documentation/activitykit) (Live Activities) | iOS | `SwiftBindings.Apple.ActivityKit` — see [Live Activities](https://github.com/justinwojo/swift-dotnet-packages/wiki/ActivityKit) |
 | [CryptoKit](https://developer.apple.com/documentation/cryptokit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.Apple.CryptoKit` |
 | [FamilyControls](https://developer.apple.com/documentation/familycontrols) | iOS | `SwiftBindings.Apple.FamilyControls` |
 | [LiveCommunicationKit](https://developer.apple.com/documentation/livecommunicationkit) | iOS, macOS, Mac Catalyst | `SwiftBindings.Apple.LiveCommunicationKit` |
@@ -34,7 +35,7 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 | [WeatherKit](https://developer.apple.com/documentation/weatherkit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.Apple.WeatherKit` |
 | [WorkoutKit](https://developer.apple.com/documentation/workoutkit) | iOS, macOS, Mac Catalyst | `SwiftBindings.Apple.WorkoutKit` |
 
-> **Frameworks Apple ships that are intentionally NOT in this list.** AuthenticationServices, CoreSpotlight, and SoundAnalysis are already fully bound by [`Microsoft.iOS`](https://github.com/dotnet/macios) — use those instead. AppIntents is intentionally **not published**: its data-modeling types (`AppEntity`, `EntityQuery`, `EntityProperty`) do compile through the generator, but the product surface — authoring an `@AppIntent` and the build-time metadata extraction (`appintentsmetadataprocessor`) that Siri / Shortcuts / Spotlight read — requires Swift source a C# app never emits, so a binding hands you data types nothing in the OS will act on. Expose App Intents from a small Swift companion target instead. ActivityKit (Live Activities / Dynamic Island) is **not published** for the same class of reason: its entry point `Activity<Attributes>` requires a user type conforming to `ActivityAttributes`, which refines `Codable & Hashable` — conformances the Swift compiler synthesizes from the type's stored properties at compile time. A C# type the Swift compiler never saw has no witness tables, conformance records, or metadata descriptor, so you can compile against an ActivityKit binding but any attempt to materialize an `Activity<YourAttributes>` from C# fails. Ship Live Activities by declaring the `ActivityAttributes` in a small Swift companion target that exposes a narrow C-callable API (`activity_request` / `activity_update` / `activity_end`) and calling into it via P/Invoke. SwiftData, Observation, Swift Charts, WidgetKit, and SwiftUI itself are macro-driven or SwiftUI-bound and don't have a callable surface from C#.
+> **Frameworks Apple ships that are intentionally NOT in this list.** AuthenticationServices, CoreSpotlight, and SoundAnalysis are already fully bound by [`Microsoft.iOS`](https://github.com/dotnet/macios) — use those instead. AppIntents is intentionally **not published**: its data-modeling types (`AppEntity`, `EntityQuery`, `EntityProperty`) do compile through the generator, but the product surface — authoring an `@AppIntent` and the build-time metadata extraction (`appintentsmetadataprocessor`) that Siri / Shortcuts / Spotlight read — requires Swift source a C# app never emits, so a binding hands you data types nothing in the OS will act on. Expose App Intents from a small Swift companion target instead. ActivityKit (Live Activities / Dynamic Island) **does ship** (`SwiftBindings.Apple.ActivityKit`), but with one design constraint worth understanding: its entry point `Activity<Attributes>` requires a type conforming to `ActivityAttributes`, which refines `Codable & Hashable` — conformances the Swift compiler synthesizes from the type's stored properties at compile time, so a C# type the Swift compiler never saw can never serve as `Attributes`. The binding works around this by shipping **one fixed, Swift-defined attributes type** that carries your dynamic data as JSON, which covers the overwhelming majority of Live Activities; genuinely distinct per-app attributes structs remain a Swift-companion-target job. Full walkthrough — including the ~30-line SwiftUI widget — on the [Live Activities](https://github.com/justinwojo/swift-dotnet-packages/wiki/ActivityKit) page. SwiftData, Observation, Swift Charts, WidgetKit, and SwiftUI itself are macro-driven or SwiftUI-bound and don't have a callable surface from C#.
 
 > **Platform availability** matches what Apple ships. Some frameworks like RealityKit and RoomPlan are iOS-only because Apple doesn't provide them on other platforms. If Apple expands availability in a future SDK, updated bindings will follow.
 
@@ -47,7 +48,7 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 ### 1. Install the NuGet package
 
 ```bash
-dotnet add package SwiftBindings.Apple.WeatherKit --version 26.2.3
+dotnet add package SwiftBindings.Apple.WeatherKit --version 26.2.6
 ```
 
 ### 2. Write C# code
@@ -159,7 +160,7 @@ For example, a package built against the iOS 26.2 SDK has version **26.2.x**. Th
 
 | Package Version | Built Against | Minimum Deployment Target |
 |-----------------|---------------|---------------------------|
-| 26.2.3 | iOS/macOS/tvOS 26.2 SDK | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 |
+| 26.2.6 | iOS/macOS/tvOS 26.2 SDK | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 |
 
 The **minimum deployment target** is the oldest OS version your app can run on. The **SDK version** determines which APIs are available in the bindings. APIs introduced after the minimum deployment target are still present in the bindings, but may not be available at runtime on older OS versions. Use .NET's platform guards to check availability:
 
@@ -206,7 +207,7 @@ When a framework supports multiple platforms (like CryptoKit on iOS, macOS, Mac 
 </PropertyGroup>
 
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.Apple.CryptoKit" Version="26.2.3" />
+  <PackageReference Include="SwiftBindings.Apple.CryptoKit" Version="26.2.6" />
 </ItemGroup>
 ```
 
@@ -219,7 +220,7 @@ If your app targets multiple Apple platforms, reference the same package from ea
 ```xml
 <!-- Shared across all platform targets -->
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.Apple.WeatherKit" Version="26.2.3" />
+  <PackageReference Include="SwiftBindings.Apple.WeatherKit" Version="26.2.6" />
 </ItemGroup>
 ```
 
@@ -294,7 +295,7 @@ The `SwiftAppleFrameworkTarget` item supports optional metadata for advanced sce
 | **Input** | Framework name (resolved from Xcode SDK) | `.xcframework` file |
 | **ABI source** | `.swiftinterface` via `swift-api-digester` | Binary ABI metadata from xcframework |
 | **Framework bundling** | Not needed (framework is part of the OS) | Bundled into the app via NuGet |
-| **Versioning** | Tied to Apple SDK version (e.g., 26.2.3) | Library's own version |
+| **Versioning** | Tied to Apple SDK version (e.g., 26.2.6) | Library's own version |
 | **Project item** | `<SwiftAppleFrameworkTarget>` | `<SwiftFramework>` (or auto-discovered) |
 
 ---

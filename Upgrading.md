@@ -30,6 +30,17 @@ When a new version of Swift Bindings is released, follow these steps to update y
 >
 > See [How Bindings Map — Errors as values](How-Bindings-Map#errors-as-values-any-error) and [Ownership](Ownership) for details.
 
+## 0.13.0 → 0.14.0 highlights
+
+0.13.0 and 0.14.0 are additive — **no breaking changes** on top of 0.12.0, so upgrading is just a version bump (steps below). Headline additions:
+
+- **ActivityKit (Live Activities)** — a new `SwiftBindings.Apple.ActivityKit` package drives Lock Screen and Dynamic Island Live Activities from C#, paired with a small SwiftUI widget extension. See [Apple Frameworks](Apple-Frameworks) and the [Live Activities walkthrough](https://github.com/justinwojo/swift-dotnet-packages/wiki/ActivityKit).
+- **Noncopyable `consuming`/`borrowing` methods bind** — instance methods on `~Copyable` types now generate working bindings (`consuming` moves and marks the C# handle consumed; `borrowing` reads through a true borrow) instead of silently degrading.
+- **Wider Swift + Apple reach** — cross-module protocols, keyword-named members, `RealityKit` `Entity` collections, and `CryptoKit` HPKE constructors now bind cleanly.
+- **Fewer runtime crashes** — fixed a `SIGSEGV` on async callbacks rooted in an `@objc` object and a Mono finalizer crash in existential-composition returns.
+
+The Apple supplement moved to **26.2.6** over this span. It tracks the Apple SDK train independently of the SDK/Runtime/Templates semver trio, so its version won't match the `0.14.0` of the core packages — that's expected.
+
 ## 1. Update the project template
 
 ```bash
@@ -46,15 +57,15 @@ Open each binding project's `.csproj` and update the SDK version:
 
 ```xml
 <!-- Before -->
-<Project Sdk="SwiftBindings.Sdk/0.11.0">
+<Project Sdk="SwiftBindings.Sdk/0.13.0">
 
 <!-- After -->
-<Project Sdk="SwiftBindings.Sdk/0.12.0">
+<Project Sdk="SwiftBindings.Sdk/0.14.0">
 ```
 
-The SDK automatically references the matching version of `SwiftBindings.Runtime`, so updating the SDK version is all you need — the runtime updates automatically. Generated csprojs declare a bounded `PackageReference` range on `SwiftBindings.Runtime` (e.g., `[0.12.0, 0.13.0)` for SDK 0.12.x) so consumers stay ABI-compatible across runtime patch releases without forced republishes.
+The SDK automatically references the matching version of `SwiftBindings.Runtime`, so updating the SDK version is all you need — the runtime updates automatically. Generated csprojs declare a bounded `PackageReference` range on `SwiftBindings.Runtime` (e.g., `[0.14.0, 0.15.0)` for SDK 0.14.x) so consumers stay ABI-compatible across runtime patch releases without forced republishes.
 
-> **`SwiftBindings.Apple` supplement.** When binding Apple frameworks (CryptoKit, StoreKit 2, WeatherKit, …), the per-framework packages — `SwiftBindings.Apple.CryptoKit`, `SwiftBindings.Apple.StoreKit2`, etc. — reference a single shared [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) supplement transitively. The supplement carries Swift-only value types that have no ObjC bridge (e.g., `Foundation.Locale.Language`, `CryptoKit.P256.Signing.ECDSASignature`) and tracks the Apple SDK train (`{iOS-major}.{iOS-minor}.{revision}`, e.g., `26.2.3`) on its own cadence — the SDK/Runtime/Templates trio still follows semver. See [Apple Frameworks](Apple-Frameworks) for details.
+> **`SwiftBindings.Apple` supplement.** When binding Apple frameworks (CryptoKit, StoreKit 2, WeatherKit, …), the per-framework packages — `SwiftBindings.Apple.CryptoKit`, `SwiftBindings.Apple.StoreKit2`, etc. — reference a single shared [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) supplement transitively. The supplement carries Swift-only value types that have no ObjC bridge (e.g., `Foundation.Locale.Language`, `CryptoKit.P256.Signing.ECDSASignature`) and tracks the Apple SDK train (`{iOS-major}.{iOS-minor}.{revision}`, e.g., `26.2.6`) on its own cadence — the SDK/Runtime/Templates trio still follows semver. See [Apple Frameworks](Apple-Frameworks) for details.
 
 Then rebuild:
 

@@ -13,7 +13,7 @@ Yes! The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-pack
 - **[SwiftBindings.Nuke](https://www.nuget.org/packages/SwiftBindings.Nuke/)** — async image loading ([Nuke](https://github.com/kean/Nuke))
 - **[SwiftBindings.Lottie](https://www.nuget.org/packages/SwiftBindings.Lottie/)** — animation playback ([Lottie](https://github.com/airbnb/lottie-ios))
 
-…plus pre-built bindings for a growing set of **Apple frameworks** (StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, RealityKit, RealityFoundation), each shipped as `SwiftBindings.Apple.{Framework}`. See [Apple Frameworks](Apple-Frameworks) for the full list.
+…plus pre-built bindings for a growing set of **Apple frameworks** (StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, RealityKit, RealityFoundation, ActivityKit), each shipped as `SwiftBindings.Apple.{Framework}`. See [Apple Frameworks](Apple-Frameworks) for the full list.
 
 Just install with `dotnet add package SwiftBindings.Nuke` (or any other package) and start using it immediately — no generator, no xcframework, no Swift knowledge needed. There's also a [sample .NET for iOS app](https://github.com/justinwojo/swift-dotnet-packages/tree/main/samples/SwiftBindingsSamples) showing the third-party packages in action.
 
