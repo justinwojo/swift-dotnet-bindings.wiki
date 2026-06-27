@@ -41,6 +41,7 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | `SWIFTBIND011` | Platform version mismatch — consumer targets an older platform version than the library requires | Update your project's `SupportedOSPlatformVersion` to at least the version the library requires (shown in the warning message) |
 | `SWIFTBIND020` | Version placeholder detected | The framework uses Xcode's default "1.0" version. Set `<PackageVersion>` manually in your `.csproj` |
 | `SWIFTBIND021` | Dependency version placeholder | A framework dependency has a placeholder version. Set `<PackageVersion>` manually or verify the dependency xcframework's Info.plist |
+| `SWIFTBIND023` | Protocol existential degraded to `object` | The generator couldn't project an `any Protocol` to a faithful C# type, so the member is emitted as `object` and marked `[UnsupportedSwiftType]`. Use a concrete type where possible, or pass `--strict-inputs` to fail the build instead of shipping the degraded member. One warning per distinct degraded existential. |
 | `SWIFTBIND030` | Packing without `SwiftWrapperArchitectures=all` | Set `<SwiftWrapperArchitectures>all</SwiftWrapperArchitectures>` before running `dotnet pack` |
 | `SWIFTBIND031` | Wrapper xcframework missing device or simulator slice | Verify your source xcframework contains both device and simulator platform slices. If it only has one, rebuild the xcframework with both architectures, or set `<IsPackable>false</IsPackable>` for local-only use. |
 | `SWIFTBIND035` | Cannot resolve platform version for NuGet pack | NuGet requires a version-qualified Apple TFM (e.g., `net10.0-ios26.2`) for `buildTransitive/` paths. Either install the platform workload (`dotnet workload install ios`) so the SDK can resolve `TargetPlatformVersion` automatically, or set a versioned TFM explicitly in `<TargetFramework>`. |
@@ -48,7 +49,12 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | `SWIFTBIND050` | Swift wrapper compilation failed | Check for missing dependency frameworks. Use `<ProjectReference>` (auto-resolved), `<SwiftFrameworkDependency>`, or `--framework-dependency`. C# bindings remain valid — wrapper-dependent methods will throw `DllNotFoundException` at runtime. |
 | `SWIFTBIND051` | Wrapper compilation required but failed | The wrapper xcframework failed to compile and `SwiftWrapperRequired` is `true` (default). Constructor, destroy, and async wrappers will be unavailable at runtime. Fix the wrapper compilation error (see SWIFTBIND050), or set `<SwiftWrapperRequired>false</SwiftWrapperRequired>` to downgrade to a warning. |
 | `SWIFTBIND052` | SwiftUI bridge compilation failed | Bridge `.swift` files were generated but couldn't be compiled. SwiftUI bridge sessions will throw `DllNotFoundException` at runtime. The main bindings are unaffected. Check for missing dependency frameworks. |
+| `SWIFTBIND055` | Xcode toolchain unverified or out of the tested range | The active Xcode version couldn't be determined (no queryable Xcode / unparseable banner), or its major version is below the supported floor or above the tested ceiling. The bindings may still work but aren't verified on this toolchain — install a supported Xcode. `--strict-inputs` fails closed **only** when a recognized version is out of range; a toolchain that simply can't be queried stays a warning ("couldn't verify" isn't "verified out of range"). |
 | `SWIFTBIND060` | Dependency detected but xcframework not found | Use `--framework-dependency` (CLI) or `<SwiftFrameworkDependency>` (SDK) to provide the dependency xcframework. |
+| `SWIFTBIND062` | SDK generate hook not wired | The SDK's MSBuild generate hook didn't run before compilation — broken target wiring rather than a binding problem. Ensure the consuming project uses a matching `SwiftBindings.Sdk` / Apple workload version; [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) if it persists. |
+| `SWIFTBIND063` | SDK resolve hook not wired | The binding-resolve hook didn't run. Same cause and remediation as `SWIFTBIND062`. |
+| `SWIFTBIND064` | Runtime embed / metadata-import hook missing | The `SwiftBindings.Runtime` native embed wasn't stamped because the metadata-import hook didn't run. Left unfixed this surfaces only as a missing native runtime (or an App Store rejection); the hook now fails the build instead. Use a matching SDK/workload version. |
+| `SWIFTBIND065` | Apple-framework generate hook not wired | The Apple-framework generate hook didn't run. Same cause and remediation as `SWIFTBIND062`. |
 | `SWIFTBIND070` | Module database not found | Check path in `--module-database` or `ModuleDatabasePath` metadata. |
 | `SWIFTBIND071` | Module database targets current module (info-level) | Informational only — the generator automatically skips a module database that targets the current module. No action needed. |
 | `SWIFTBIND072` | Invalid module database XML | Verify XML validity; regenerate by building the dependency project. |
@@ -78,6 +84,10 @@ These errors come from the SDK's build targets and have clear remediation steps.
 **NuGet Pack (SWIFTBIND030-031):** Pack validation failures. Ensure both device and simulator slices are compiled before packing.
 
 **ABI Contract (SWIFTBIND090-094):** Internal consistency checks on generated P/Invoke signatures. These are rare and indicate the generator produced a binding that may not work correctly at runtime. If you see one, [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the xcframework and generated output.
+
+**Input fidelity (SWIFTBIND023, SWIFTBIND055):** The generator could bind the input only in a degraded form — a protocol existential that fell back to `object` (`SWIFTBIND023`), or a recognized Xcode toolchain outside the tested range (`SWIFTBIND055`). These are warnings by default so a binding still builds; pass **`--strict-inputs`** to turn a recorded degradation into a non-zero generator exit rather than shipping a quietly narrowed binding. (A `SWIFTBIND055` raised only because no Xcode could be queried is *not* a recorded degradation — it stays a warning even under `--strict-inputs`.)
+
+**Build integration (SWIFTBIND062-065):** The SDK's MSBuild hooks (generate, resolve, metadata-import, Apple-framework generate) didn't run — broken target wiring rather than a binding defect. They previously failed silently; the SDK now fails the build loudly. Ensure the consuming project uses a matching `SwiftBindings.Sdk` and Apple-platform workload version.
 
 ---
 
@@ -282,11 +292,11 @@ Two additional runtime-level workarounds in `libSwiftBindingsRuntime.dylib` hand
 
 **This issue does not affect NativeAOT** (device builds). NativeAOT fully supports `CallConvSwift`. See [NativeAOT Deployment](NativeAOT-Deployment).
 
-### `SwiftRuntimeException: libSwiftBindingsRuntime.dylib not found`
+### `DllNotFoundException: Unable to load shared library 'SwiftBindingsRuntime'`
 
-The Mono JIT workarounds require `libSwiftBindingsRuntime.dylib` in the app bundle. This dylib is bundled inside the `SwiftBindings.Runtime` NuGet package and is automatically included when the package is referenced.
+The runtime helpers require the `SwiftBindingsRuntime` native library in the app bundle. As of 0.15.0 this ships as a signed **`SwiftBindingsRuntime.xcframework`** inside the `SwiftBindings.Runtime` NuGet package — the .NET Apple workload embeds and re-signs it as `Frameworks/SwiftBindingsRuntime.framework`, rather than the loose `libSwiftBindingsRuntime.dylib` earlier versions shipped (which App Store review rejects — see [the App Store packaging note](#app-store-the-swiftsupport-folder-is-missing-itms-90426) below). It is included automatically when the package is referenced.
 
-**Fix:** Verify that your app references the `SwiftBindings.Runtime` NuGet package (binding packages include it as a transitive dependency). If the package is referenced but the dylib is still missing, try a clean rebuild (`dotnet clean && dotnet build`).
+**Fix:** Verify that your app references the `SwiftBindings.Runtime` NuGet package (binding packages include it as a transitive dependency). If the package is referenced but the framework is still missing, try a clean rebuild (`dotnet clean && dotnet build`).
 
 ### `InvalidProgramException: Cannot use non-blittable types with Swift calling convention`
 
@@ -299,6 +309,29 @@ The Mono JIT workarounds require `libSwiftBindingsRuntime.dylib` in the app bund
 A Swift object was accessed after its `Dispose()` was called (or after GC collection).
 
 **Fix:** Ensure you maintain a reference to Swift objects for as long as you need them. Use `using` statements for deterministic cleanup.
+
+### `PlatformNotSupportedException` when using an OS-gated API
+
+A binding for an API that Swift marks available only above the device's running OS version now throws a **catchable** `PlatformNotSupportedException` the first time you touch it on an older OS — instead of aborting the process with an uncatchable native trap during eager metadata or type-registration work.
+
+**Fix:** Guard the call behind a runtime OS check. The generated member also carries `[SupportedOSPlatform]`, so the `CA1416` analyzer flags the unguarded call at build time.
+
+```csharp
+if (OperatingSystem.IsIOSVersionAtLeast(17))
+{
+    // call the iOS 17+ API
+}
+```
+
+---
+
+## App Store Submission
+
+### App Store: "The SwiftSupport folder is missing" (ITMS-90426)
+
+A binding-based app could be rejected at submission with `ITMS-90426` (also seen as `ITMS-90429` / `ITMS-90171`, "The SwiftSupport folder is missing") when the native runtime shipped as a loose `libSwiftBindingsRuntime.dylib` in the app's `Frameworks/`, which App Store review forbids (Apple TN2435).
+
+**Fix:** Update to `SwiftBindings.Runtime` 0.15.0 or later. The native runtime now ships as a signed `SwiftBindingsRuntime.xcframework`, which the .NET Apple workload embeds and re-signs as `Frameworks/SwiftBindingsRuntime.framework` through a single `NativeReference` — so a submitted `.ipa` carries a properly signed framework and no loose dylib. A stable-ABI, min-iOS-15 app links the OS-resident Swift in `/usr/lib/swift` and needs no top-level `SwiftSupport/` folder. See [Publishing](Publishing#app-store-submission-and-native-packaging) for the full packaging story.
 
 ---
 

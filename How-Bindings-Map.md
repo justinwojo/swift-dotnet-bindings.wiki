@@ -292,7 +292,7 @@ public Task<UIImage> LoadImageAsync(NSUrl url, CancellationToken cancellationTok
 public Task ValidateAsync(CancellationToken cancellationToken = default) { ... }
 ```
 
-Async methods are emitted with the standard `CancellationToken cancellationToken = default` trailing parameter (via `CancellationTaskEmitter`). The generator creates a Swift wrapper function that bridges the async boundary using a `@_cdecl` callback. The C# side uses `TaskCompletionSource<T>` to convert the callback into a standard .NET `Task`. Throwing variants surface `SwiftException<TError>`.
+Async methods are emitted with the standard `CancellationToken cancellationToken = default` trailing parameter (via `CancellationTaskEmitter`). The generator creates a Swift wrapper function that bridges the async boundary using a `@_cdecl` callback. The C# side uses `TaskCompletionSource<T>` to convert the callback into a standard .NET `Task`. Throwing variants surface `SwiftException<TError>`. Implementing a Swift `async` protocol requirement *from C#* is also supported for primitive shapes — see [Supported Features](Supported-Features#implementing-async-protocol-requirements-from-c).
 
 ---
 
@@ -324,7 +324,7 @@ try
 catch (SwiftException<LoadError> ex) { /* ... */ }
 ```
 
-Plain `throws` and `async throws` surface as `SwiftException<TError>` where `TError` is the Swift error type. The original error value is preserved — handlers can pattern-match on case tags and read associated values instead of parsing strings.
+Plain `throws` and `async throws` surface as `SwiftException<TError>` where `TError` is the Swift error type. Both the error's **identity** and its **description** round-trip: `ex.Error` is the original typed value when extraction succeeds — pattern-match on case tags and read associated values instead of parsing strings (it falls back to `default`/`null` only in the rare case Swift's typed-error cast fails) — and `ex.Message` carries Swift's `localizedDescription` / `String(describing:)`. A caught error no longer collapses to a message-only exception.
 
 ---
 
@@ -370,6 +370,25 @@ await foreach (var entitlement in Transaction.CurrentEntitlements)
 ```
 
 Swift `AsyncSequence`-typed members lower to `IAsyncEnumerable<T>` so `await foreach` works directly.
+
+### Throwing streams
+
+A throwing `AsyncThrowingStream<T>` binds the same way, with two additions: a Swift error thrown by the producer surfaces at the `await foreach` (catch it like any async throw), and disposing the C# enumerator early — `break`ing out of the loop, or disposing the `IAsyncEnumerator<T>` — task-cancels the suspended Swift producer and frees its context handle.
+
+```csharp
+// Swift: public var events: AsyncThrowingStream<Event, Error> { get }
+try
+{
+    await foreach (var ev in obj.Events)
+    {
+        if (ShouldStop(ev)) break;   // cancels the Swift producer, frees its context handle
+    }
+}
+catch (SwiftException ex)
+{
+    // the Swift producer threw — ex.Message carries the error's description
+}
+```
 
 ---
 

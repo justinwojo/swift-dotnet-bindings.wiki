@@ -123,7 +123,7 @@ var result = obj.DoSomething();
 
 > **Multi-platform:** Each binding package targets a single platform. For multiple platforms from the same library, create one binding project per platform (e.g., `MyLibrary.Swift.iOS` and `MyLibrary.Swift.macOS`).
 
-> **Mixed (Swift + Objective-C) frameworks:** A framework that ships both a Swift module and an Objective-C surface in one xcframework binds as a **single package**. The Objective-C companion assembly is embedded alongside the Swift bindings under `lib/`, so one `<PackageReference>` (or `<ProjectReference>`) delivers both APIs — no second package and no manual csproj edits. Mixed bindings can multi-target (`<TargetFrameworks>`) the same way pure-Swift bindings do — each platform's Objective-C companion is embedded under its own `lib/<tfm>/` slice in the single package.
+> **Mixed (Swift + Objective-C) frameworks:** A framework that ships both a Swift module and an Objective-C surface in one xcframework binds as a **single package**. The Objective-C companion assembly is embedded alongside the Swift bindings under `lib/`, so one `<PackageReference>` (or `<ProjectReference>`) delivers both APIs — no second package and no manual csproj edits. Mixed bindings can multi-target (`<TargetFrameworks>`) the same way pure-Swift bindings do — each platform's Objective-C companion is embedded under its own `lib/<tfm>/` slice in the single package. If the framework's Swift surface references an Objective-C type that can't be bound, the generator drops only the affected declarations (iterating to a fixpoint) so the rest of the binding still compiles — see [Known Limitations](Known-Limitations).
 
 ---
 

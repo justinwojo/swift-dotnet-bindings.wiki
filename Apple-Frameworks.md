@@ -48,7 +48,7 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 ### 1. Install the NuGet package
 
 ```bash
-dotnet add package SwiftBindings.Apple.WeatherKit --version 26.2.6
+dotnet add package SwiftBindings.Apple.WeatherKit --version 26.2.8
 ```
 
 ### 2. Write C# code
@@ -160,7 +160,7 @@ For example, a package built against the iOS 26.2 SDK has version **26.2.x**. Th
 
 | Package Version | Built Against | Minimum Deployment Target |
 |-----------------|---------------|---------------------------|
-| 26.2.6 | iOS/macOS/tvOS 26.2 SDK | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 |
+| 26.2.8 | iOS/macOS/tvOS 26.2 SDK | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 |
 
 The **minimum deployment target** is the oldest OS version your app can run on. The **SDK version** determines which APIs are available in the bindings. APIs introduced after the minimum deployment target are still present in the bindings, but may not be available at runtime on older OS versions. Use .NET's platform guards to check availability:
 
@@ -171,7 +171,9 @@ if (OperatingSystem.IsIOSVersionAtLeast(17))
 }
 ```
 
-The generated bindings include `[SupportedOSPlatform]` attributes where applicable, so the .NET analyzer will warn you at build time if you call a newer API without a guard.
+The generated bindings include `[SupportedOSPlatform]` attributes where applicable, so the .NET analyzer (`CA1416`) will warn you at build time if you call a newer API without a guard. This now covers the **Objective-C surface** of a framework too: Apple's `API_AVAILABLE` / `API_DEPRECATED` / `API_UNAVAILABLE` annotations flow through to `[SupportedOSPlatform]` / `[ObsoletedOSPlatform]` / `[UnsupportedOSPlatform]`, so `CA1416` flags an out-of-range ObjC call the same way it does a Swift one.
+
+For a **Swift-generated** API this goes one step further: if an OS-gated member is actually called at runtime on a version that doesn't support it, the generated wrapper throws a catchable `PlatformNotSupportedException` rather than crashing the process — so a missing guard fails loudly and recoverably. Objective-C members carry the availability attributes for the `CA1416` build-time check but have no runtime guard, so rely on the analyzer for those. See [Troubleshooting — `PlatformNotSupportedException`](Troubleshooting#platformnotsupportedexception-when-using-an-os-gated-api).
 
 ### Backwards compatibility
 
@@ -207,7 +209,7 @@ When a framework supports multiple platforms (like CryptoKit on iOS, macOS, Mac 
 </PropertyGroup>
 
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.Apple.CryptoKit" Version="26.2.6" />
+  <PackageReference Include="SwiftBindings.Apple.CryptoKit" Version="26.2.8" />
 </ItemGroup>
 ```
 
@@ -220,7 +222,7 @@ If your app targets multiple Apple platforms, reference the same package from ea
 ```xml
 <!-- Shared across all platform targets -->
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.Apple.WeatherKit" Version="26.2.6" />
+  <PackageReference Include="SwiftBindings.Apple.WeatherKit" Version="26.2.8" />
 </ItemGroup>
 ```
 
@@ -241,7 +243,7 @@ dotnet new swift-binding -n MyFramework
 Replace the xcframework-based setup with an Apple framework target:
 
 ```xml
-<Project Sdk="SwiftBindings.Sdk/0.11.0">
+<Project Sdk="SwiftBindings.Sdk/0.16.0">
   <PropertyGroup>
     <TargetFramework />
     <TargetFrameworks>net10.0-ios26.2;net10.0-macos26.2</TargetFrameworks>
@@ -295,7 +297,7 @@ The `SwiftAppleFrameworkTarget` item supports optional metadata for advanced sce
 | **Input** | Framework name (resolved from Xcode SDK) | `.xcframework` file |
 | **ABI source** | `.swiftinterface` via `swift-api-digester` | Binary ABI metadata from xcframework |
 | **Framework bundling** | Not needed (framework is part of the OS) | Bundled into the app via NuGet |
-| **Versioning** | Tied to Apple SDK version (e.g., 26.2.6) | Library's own version |
+| **Versioning** | Tied to Apple SDK version (e.g., 26.2.8) | Library's own version |
 | **Project item** | `<SwiftAppleFrameworkTarget>` | `<SwiftFramework>` (or auto-discovered) |
 
 ---

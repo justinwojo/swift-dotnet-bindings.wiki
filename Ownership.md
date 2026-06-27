@@ -25,6 +25,10 @@ handle.Write(data);
 
 The `SB1001` analyzer reports an **Info**-level diagnostic for undisposed Swift class locals — a gentle reminder, not a warning.
 
+### Equality and identity
+
+A Swift class that does **not** conform to `Equatable` gets `Equals`/`GetHashCode` keyed on the live Swift handle: two C# wrappers that point at the same Swift instance compare equal, and a wrapper stays findable as a `Dictionary`/`HashSet` key even after it — or another wrapper for the same object — has been `Dispose`d. That is **reference identity** (same underlying Swift object), not structural value equality. A class that **does** conform to Swift's `Equatable` instead gets value equality dispatched to Swift's `==` (and, when it also conforms to `Hashable`, a matching `GetHashCode`) — the same value semantics as the enum and struct projections described in [Supported Features](Supported-Features#enum-support).
+
 ### How to inspect the generated bindings for ownership rules
 
 When you need to understand exactly what the generator decided for a particular type, look in the emitted `.cs` (usually under `obj/.../swift-binding/` for SDK users):
@@ -167,7 +171,7 @@ If C# code calls `Arc.Retain()`, there must be exactly one release that fires on
 
 ### 6. VWT Destroy is for structs/enums only
 
-Struct and enum disposal calls the Value Witness Table (VWT) Destroy function to run Swift's deinitializer (`deinitialize(count: 1)`). On the explicit dispose path (user thread), VWT Destroy is called directly via the type's cached metadata. On the finalizer path (GC thread), a `CallConvCdecl` trampoline in `SwiftBindingsRuntime.dylib` handles the call — avoiding JIT compilation on the finalizer thread. The .NET side separately frees the outer managed buffer. Classes don't need VWT Destroy — `SwiftClassHandle<T>` calls `Arc.Release` directly via its SafeHandle finalizer.
+Struct and enum disposal calls the Value Witness Table (VWT) Destroy function to run Swift's deinitializer (`deinitialize(count: 1)`). On the explicit dispose path (user thread), VWT Destroy is called directly via the type's cached metadata. On the finalizer path (GC thread), a `CallConvCdecl` trampoline in the `SwiftBindings.Runtime` native helper (the signed `SwiftBindingsRuntime.xcframework`) handles the call — avoiding JIT compilation on the finalizer thread. The .NET side separately frees the outer managed buffer. Classes don't need VWT Destroy — `SwiftClassHandle<T>` calls `Arc.Release` directly via its SafeHandle finalizer.
 
 ### 7. Async handoff must extend liveness beyond the P/Invoke frame
 
@@ -193,10 +197,24 @@ A Swift function returning an existential (`any P`, `any A & B`, or `any Error`)
 
 ## Practical Notes for Application Developers
 
-**Retain cycles**: The generator cannot break Swift retain cycles for you. If your Swift library has a classic delegate or parent/child cycle, you are responsible for the same weak-reference or explicit cleanup patterns you would use in pure Swift.
+### Retain cycles
 
-**Process exit / finalizer thread**: On normal process exit the .NET finalizer thread may be suppressed. `SwiftExitGuard` (inside the runtime) detects this and skips the expensive VWT Destroy / Arc.Release calls that would otherwise run during shutdown. This is why you sometimes see "leaked" objects in crash dumps from `dotnet test` or unit test runners — they are not real leaks in a long-running app.
+The generator cannot break Swift retain cycles for you. If your Swift library has a classic delegate or parent/child cycle — or you hand Swift a C# callback that captures the very object the callback is attached to — you are responsible for the same weak-reference or explicit cleanup patterns you would use in pure Swift. Three tools help:
 
-**ISwiftStruct vs SwiftSafeHandle**: If the generated C# type is a `class` that implements `ISwiftStruct` and contains an internal `SwiftSafeHandle` or raw buffer, it came from a frozen struct that contained reference-type fields. The disposal path runs the VWT Destroy on the buffer contents. Pure value structs are projected as C# `struct` and have no-op `Dispose()`.
+- **`SB1002` analyzer** — warns at build time when a callback you pass to a Swift-backed object captures that same object — the shape that, *if the object stores the callback*, creates an unbreakable cross-heap retain cycle (the managed delegate roots the Swift object and the Swift object roots the delegate). The analyzer can't tell a stored callback from one invoked synchronously, so treat it as guidance toward `WeakSwiftReference<T>`, not proof of a leak.
+- **`WeakSwiftReference<T>`** (in `Swift.Runtime`) — capture a `WeakSwiftReference<T>` and reach the object through `.Target` / `.TryGetTarget(out var obj)` inside the callback instead of capturing it directly, breaking the C#-side leg of the cycle. `T` is constrained to a reference type, since only heap-backed Swift classes can participate in a cycle.
+- **`SwiftLeakCensus`** (in `Swift.Runtime`) — a `DEBUG` diagnostic. Call `SwiftLeakCensus.Report()` before and after a scope you expect to fully release and compare the `RegisteredProxies` / `StronglyHeldProxies` / `ProxyImplRoots` counts. A self-capturing cycle is unbreakable from the runtime side, so this frees nothing — it makes the leak visible as counts that fail to return to baseline.
+
+### `@MainActor` isolation
+
+A binding whose Swift counterpart is `@MainActor`-isolated carries a `[SwiftMainActor]` attribute. It's informational — .NET has no actor-isolation model — but in `DEBUG` builds the generated wrapper asserts it's invoked on the platform main thread, so an off-main-thread call is caught during development; in Release it's a no-op. Calling such an API off the main thread is unsupported in Swift, so keep those calls on the main thread.
+
+### Process exit / finalizer thread
+
+On normal process exit the .NET finalizer thread may be suppressed. `SwiftExitGuard` (inside the runtime) detects this and skips the expensive VWT Destroy / Arc.Release calls that would otherwise run during shutdown. This is why you sometimes see "leaked" objects in crash dumps from `dotnet test` or unit test runners — they are not real leaks in a long-running app.
+
+### ISwiftStruct vs SwiftSafeHandle
+
+If the generated C# type is a `class` that implements `ISwiftStruct` and contains an internal `SwiftSafeHandle` or raw buffer, it came from a frozen struct that contained reference-type fields. The disposal path runs the VWT Destroy on the buffer contents. Pure value structs are projected as C# `struct` and have no-op `Dispose()`.
 
 These three distinctions (class vs struct projection, SafeHandle vs raw buffer, VWT Destroy vs Arc.Release) cover 95% of the "why is this thing not being freed when I expect?" questions.

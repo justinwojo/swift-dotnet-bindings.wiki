@@ -175,6 +175,8 @@ xcrun devicectl device process launch --console \
 NativeAOT produces compact binaries. A test app with Swift bindings + runtime:
 - **IPA**: ~2 MB (code-signed, includes Swift frameworks)
 
+The Swift standard library is **not** bundled — a stable-ABI, min-iOS-15 app links the OS-resident `/usr/lib/swift`, so the `.ipa` carries no `libswift*.dylib` and no `SwiftSupport/` folder. The `SwiftBindings.Runtime` native helper embeds as a signed `Frameworks/SwiftBindingsRuntime.framework`, not a loose dylib, so the finished `.ipa` is App Store–compliant with no extra steps. See [Publishing — App Store submission and native packaging](Publishing#app-store-submission-and-native-packaging).
+
 ## Limitations
 
 ### NativeAOT is Device-Only (iOS)

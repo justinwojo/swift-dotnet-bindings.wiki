@@ -285,6 +285,30 @@ Consumers don't need the Swift Bindings SDK, generator, or any Swift expertise. 
 
 ---
 
+## App Store submission and native packaging
+
+A Swift-binding app submitted to the App Store has to satisfy Apple's native-packaging rules. The packages are built so a finished `.ipa` is compliant out of the box — there is nothing extra to configure.
+
+### The runtime ships as a signed framework, never a loose dylib
+
+`SwiftBindings.Runtime` packages its native helper as **`SwiftBindingsRuntime.xcframework`** (device + simulator framework slices). When you build an app, it embeds as a signed `Frameworks/SwiftBindingsRuntime.framework/SwiftBindingsRuntime` with install name `@rpath/SwiftBindingsRuntime.framework/SwiftBindingsRuntime`. A loose `Frameworks/lib*.dylib` (anything other than Apple's own `/usr/lib/swift` `libswift*`) is rejected at submission, so the runtime is **never** shipped as a bare dylib.
+
+### No `SwiftSupport/` folder, no bundled `libswift*.dylib`
+
+Bindings target the **stable Swift ABI** with a minimum of iOS 15, so the app links the Swift runtime that already ships in the OS at `/usr/lib/swift`. That means a compliant `.ipa`:
+
+- embeds **zero** `libswift*.dylib` (the Swift standard library is resolved from the OS, not copied into the app),
+- has **no** top-level `SwiftSupport/` folder, and
+- carries no loose runtime dylib in `Frameworks/`.
+
+This is what fixes the historical **ITMS-90426 "Invalid Swift Support — the SwiftSupport folder is missing"** rejection (issue #42): there is no `SwiftSupport/`-folder injector because a stable-ABI min-iOS-15 app does not need one. See Apple [Technical Note TN2435](https://developer.apple.com/library/archive/technotes/tn2435/_index.html).
+
+If you previously worked around the rejection by hand-adding a `SwiftSupport/` folder or a loose dylib, remove that step — it is now both unnecessary and a submission risk.
+
+> Hitting ITMS-90426 today? See [Troubleshooting — App Store: "The SwiftSupport folder is missing"](Troubleshooting#app-store-the-swiftsupport-folder-is-missing-itms-90426).
+
+---
+
 ## Next Steps
 
 - **[Getting Started](Getting-Started)** — Create your first binding project

@@ -41,6 +41,24 @@ When a new version of Swift Bindings is released, follow these steps to update y
 
 The Apple supplement moved to **26.2.6** over this span. It tracks the Apple SDK train independently of the SDK/Runtime/Templates semver trio, so its version won't match the `0.14.0` of the core packages — that's expected.
 
+## 0.14.0 → 0.16.0 highlights
+
+0.15.0 and 0.16.0 are additive — **no breaking changes** to your binding code, so upgrading is just a version bump (steps below). Headline additions:
+
+**0.15.0**
+
+- **App Store submission fix (#42)** — `SwiftBindings.Runtime` now ships its native helper as the signed `SwiftBindingsRuntime.xcframework`, which embeds into an `.ipa` as a signed `Frameworks/SwiftBindingsRuntime.framework`. This clears the **ITMS-90426 "The SwiftSupport folder is missing"** rejection that affected earlier submissions — no loose dylib, no `SwiftSupport/` folder needed. If you previously hand-patched your `.ipa` to get past App Store review, remove that workaround. See [Publishing — App Store submission and native packaging](Publishing#app-store-submission-and-native-packaging).
+- **Wider Swift reach** — closure-payload enums (e.g. Alamofire-style `Result` cases), `RealityKit` `simd` vectors, `inout` parameters bound as `ref`, and tuples that carry class instances or protocol existentials all bind cleanly. Mixed Objective-C + Swift frameworks drop only the genuinely unbindable types (to a fixpoint) instead of failing the whole module.
+
+**0.16.0**
+
+- **Implement async protocol requirements from C#** — primitive-shaped `async` protocol methods can now be implemented in C# and called back by Swift (reverse dispatch), and `AsyncThrowingStream` surfaces to C# as an `IAsyncEnumerable` with error propagation and early-dispose cancellation. See [Supported Features](Supported-Features#implementing-async-protocol-requirements-from-c) and [How Bindings Map](How-Bindings-Map#throwing-streams).
+- **Richer error and identity semantics** — a thrown Swift error round-trips both its typed identity (`ex.Error`, when extraction succeeds) and its description (`ex.Message`). A non-`Equatable` class wrapper keys `Equals`/`GetHashCode` on the live Swift handle so instances stay findable in a `Dictionary`/`HashSet` even after `Dispose` (an `Equatable`-conforming class gets Swift-dispatched value equality instead).
+- **Memory-safety tooling** — `[SwiftMainActor]`, the `SB1002` analyzer, `WeakSwiftReference<T>`, and `SwiftLeakCensus` help find and break retain cycles. See [Ownership](Ownership#retain-cycles).
+- **Safer OS-gated APIs** — calling a Swift-generated API above the running OS version throws a catchable `PlatformNotSupportedException` instead of crashing; Objective-C availability annotations flow to `CA1416` analyzer attributes (a build-time check, no runtime guard); and the new `--strict-inputs` flag fails the build on a recorded input degradation instead of silently emitting a narrowed binding.
+
+The Apple supplement moved to **26.2.8** over this span (paired with SDK 0.16.0). As before, its version tracks the Apple SDK train and won't match the `0.16.0` core packages.
+
 ## 1. Update the project template
 
 ```bash
@@ -57,15 +75,15 @@ Open each binding project's `.csproj` and update the SDK version:
 
 ```xml
 <!-- Before -->
-<Project Sdk="SwiftBindings.Sdk/0.13.0">
+<Project Sdk="SwiftBindings.Sdk/0.15.0">
 
 <!-- After -->
-<Project Sdk="SwiftBindings.Sdk/0.14.0">
+<Project Sdk="SwiftBindings.Sdk/0.16.0">
 ```
 
-The SDK automatically references the matching version of `SwiftBindings.Runtime`, so updating the SDK version is all you need — the runtime updates automatically. Generated csprojs declare a bounded `PackageReference` range on `SwiftBindings.Runtime` (e.g., `[0.14.0, 0.15.0)` for SDK 0.14.x) so consumers stay ABI-compatible across runtime patch releases without forced republishes.
+The SDK automatically references the matching version of `SwiftBindings.Runtime`, so updating the SDK version is all you need — the runtime updates automatically. Generated csprojs declare a bounded `PackageReference` range on `SwiftBindings.Runtime` (e.g., `[0.16.0, 0.17.0)` for SDK 0.16.x) so consumers stay ABI-compatible across runtime patch releases without forced republishes. See [Version Coexistence](Version-Coexistence) for why the range is bounded and why two bindings built a Runtime-minor apart can't be installed together.
 
-> **`SwiftBindings.Apple` supplement.** When binding Apple frameworks (CryptoKit, StoreKit 2, WeatherKit, …), the per-framework packages — `SwiftBindings.Apple.CryptoKit`, `SwiftBindings.Apple.StoreKit2`, etc. — reference a single shared [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) supplement transitively. The supplement carries Swift-only value types that have no ObjC bridge (e.g., `Foundation.Locale.Language`, `CryptoKit.P256.Signing.ECDSASignature`) and tracks the Apple SDK train (`{iOS-major}.{iOS-minor}.{revision}`, e.g., `26.2.6`) on its own cadence — the SDK/Runtime/Templates trio still follows semver. See [Apple Frameworks](Apple-Frameworks) for details.
+> **`SwiftBindings.Apple` supplement.** When binding Apple frameworks (CryptoKit, StoreKit 2, WeatherKit, …), the per-framework packages — `SwiftBindings.Apple.CryptoKit`, `SwiftBindings.Apple.StoreKit2`, etc. — reference a single shared [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) supplement transitively. The supplement carries Swift-only value types that have no ObjC bridge (e.g., `Foundation.Locale.Language`, `CryptoKit.P256.Signing.ECDSASignature`) and tracks the Apple SDK train (`{iOS-major}.{iOS-minor}.{revision}`, e.g., `26.2.8`) on its own cadence — the SDK/Runtime/Templates trio still follows semver. See [Apple Frameworks](Apple-Frameworks) for details.
 
 Then rebuild:
 

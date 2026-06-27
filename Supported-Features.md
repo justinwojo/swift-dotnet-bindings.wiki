@@ -4,7 +4,7 @@
 
 | Swift Feature | C# Projection | Notes |
 |---------------|---------------|-------|
-| **Classes** | C# class with `IDisposable` | ARC via SafeHandle. Constructors, properties, methods all projected. |
+| **Classes** | C# class with `IDisposable` | ARC via SafeHandle. Constructors, properties, methods all projected. A non-`Equatable` class keys `Equals`/`GetHashCode` on the live Swift handle, so two wrappers for the same instance compare equal and stay findable in `Dictionary`/`HashSet` even after `Dispose`; an `Equatable`-conforming class gets Swift-dispatched value equality instead. |
 | **Structs (frozen)** | C# struct or class | Blittable frozen structs → C# struct. Non-blittable (contains ref types) → C# class with buffer. |
 | **Structs (non-frozen)** | C# class with SafeHandle | Opaque payload — size not known at compile time. |
 | **Enums** | C# `enum` (simple/raw-value) or class (payload) | Simple and raw-value enums (Int and frozen String) project as C# `enum` value types. String raw-value enums get `ToRawValue`/`FromRawValue` extension helpers. Enums with associated values project as C# classes with static factory methods. |
@@ -24,15 +24,15 @@
 | **Properties** | C# properties | Getters and setters. Witness dispatch for protocol properties. |
 | **Constructors** | C# constructors | Including failable `init?` → `TryCreate()` factory method. |
 | **Async methods** | `Task<T>` / `Task` | Via Swift wrapper generation with `@_cdecl` callback. Plain `throws` and `async throws` surface as `SwiftException<TError>` carrying the original Swift error type. |
-| **AsyncSequence** | `IAsyncEnumerable<T>` | Swift `AsyncSequence`-typed properties and returns lower to `IAsyncEnumerable<T>` — `await foreach` works directly. |
+| **AsyncSequence / AsyncThrowingStream** | `IAsyncEnumerable<T>` | Swift `AsyncSequence`-typed properties and returns lower to `IAsyncEnumerable<T>` — `await foreach` works directly. A throwing `AsyncThrowingStream<T>` surfaces Swift errors at the `await foreach`, and disposing the C# enumerator early task-cancels the suspended Swift producer and frees its context handle. |
 | **Sendable** | Surfaced as metadata | Swift `Sendable` conformance is preserved as binding metadata. |
 | **Operators** | C# operator overloads | Arithmetic (`+` `-` `*` `/` `%`), comparison (`==` `!=` `<` `>` `<=` `>=`), bitwise (`&` `^` `<<` `>>`), unary (`!` `~`). Automatic pair synthesis for `==`/`!=`, `<`/`>`, `<=`/`>=`. |
 | **Subscripts** | C# indexers (`this[key]`) | |
-| **Inout parameters** | `ref` parameters | |
+| **Inout parameters** | `ref` parameters | Includes `inout` protocol requirements — `ref` flows across the interface, the proxy stubs, and the reverse-dispatch receivers. |
 | **Deprecation** | `[Obsolete]` attribute | Swift `@available(*, deprecated)` types and members emit C# `[Obsolete("...")]`. |
 | **Unicode identifiers** | Escaped C# identifiers | Swift types and functions with Unicode names are projected correctly. |
 | **Closures** | `Action<T>` / `Func<T>` | `@escaping`, `@convention(c)`, async, and throwing closures. Primitive, frozen struct, and complex enum args via Cdecl expansion. Non-primitive return types (String, Optional, arrays, classes) supported. |
-| **Tuples** | `ValueTuple` | 1–7 elements. Named elements preserved. |
+| **Tuples** | `ValueTuple` | 1–7 elements. Named elements preserved. Elements may be scalars, class instances, or protocol existentials. |
 
 ## Type Conversions
 
@@ -90,9 +90,13 @@ Protocol properties and methods on Swift-pure protocols are dispatched through S
 - **Class and non-frozen struct returns** — supported (ARC via `Unmanaged.passRetained`, indirect buffers)
 - **Throwing members** — supported via error out-parameter pattern for several dispatch kinds
 - **Mutating methods** — emitted when the signature is otherwise dispatchable (witness accessors always load with `var existential` and call the requirement; no hard `IsMutating` gate in `ClassifyMethodDispatch`). Support for mutating requirements on *value-type* (struct) conformers exercised through `any Protocol` existentials has thin dedicated test coverage. Value-type generic conformers remain a broader blocked item in the roadmap.
-- **Async members on Swift-pure protocols** — explicitly blocked (`method.IsAsync` → `NotDispatchable` in `ClassifyMethodDispatch`). The `@objc optional` async DIM case (default interface methods) works independently of the witness table.
+- **Async members on Swift-pure protocols** — *calling* a Swift protocol's `async` requirement from C# through witness dispatch is not supported (`method.IsAsync` → `NotDispatchable` in `ClassifyMethodDispatch`). *Implementing* one from C# is supported for primitive shapes — see [Implementing async protocol requirements from C#](#implementing-async-protocol-requirements-from-c) below. The `@objc optional` async DIM case (default interface methods) works independently of the witness table.
 
 See `MethodDispatchKind` enum and `EmitWitnessDispatchPInvokes` for the full decision matrix. The `binding-report.json` `UnsupportedSignature` / `GenericProtocolConstraint` entries capture remaining protocol-related skips.
+
+### Implementing async protocol requirements from C#
+
+When you implement a Swift `async` protocol requirement in C# (reverse dispatch through the generated proxy), a **primitive-shaped** requirement hands the suspended Swift caller a *real continuation* instead of blocking its thread: the `await` on the Swift side suspends and resumes cleanly once your C# `Task` completes. The qualifying shape is an **instance method** with **up to four** non-`inout` blittable-scalar parameters (`Int`, `Bool`, `Double`, …) and a **blittable-scalar return** (a `void` return is not yet wired). Requirements outside that envelope — closures, generics, `Self`, `inout`, or non-scalar parameters/returns — still compile and run, but fall back to the legacy receiver that blocks the calling thread until your `Task` completes.
 
 ## Async Support
 
@@ -194,7 +198,7 @@ The generator auto-detects pure ObjC frameworks and runs the ObjC pipeline, emit
 | **Pointer/out-params** | `_Bool *` → `out bool`, `CGPoint *` → `out CGPoint` |
 | **Variadic methods** | `[Internal]` + `IsVariadic = true` for ObjC `...` methods |
 | **Foreign-type categories** | `[Category]` extension methods on platform types (`NSNull`, `UIButton`, etc.) |
-| **Platform availability** | `[iOS(x,y)]`, `[Deprecated]`, `[Obsoleted]` from ObjC annotations |
+| **Platform availability** | `API_AVAILABLE` / `API_DEPRECATED` / `API_UNAVAILABLE` / `NS_AVAILABLE_*` / `__attribute__((availability))` recovered from the header and emitted as `[SupportedOSPlatform]` / `[UnsupportedOSPlatform]` / `[ObsoletedOSPlatform]`, so the `CA1416` analyzer covers ObjC APIs the same way it covers Swift ones |
 | **[DesignatedInitializer]** | Detected from `NS_DESIGNATED_INITIALIZER` |
 | **[DisableDefaultCtor]** | Detected from `NS_UNAVAILABLE` and `__attribute__((unavailable))` |
 | **Struct layout safety** | Bitfields and anonymous unions detected and skipped with diagnostics |
@@ -213,7 +217,7 @@ The generator auto-detects pure ObjC frameworks and runs the ObjC pipeline, emit
 
 ## Real-World Coverage
 
-The generator produces 0 errors across a broad suite of production libraries — Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, the full Stripe family, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the Firebase/Google SDK family, SDWebImage, CocoaLumberjack, MBProgressHUD, and more. Both the source xcframeworks and the generated Swift wrapper xcframeworks compile cleanly across the suite.
+The generator produces 0 errors across a broad suite of production libraries — Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, the full Stripe family, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the Firebase/Google SDK family, SDWebImage, CocoaLumberjack, MBProgressHUD, Quick (mixed ObjC+Swift), and more. This includes Swift enums with closure/function-payload cases (e.g. Alamofire's `URLEncoding.ArrayEncoding`), RealityKit/RealityFoundation `simd` types, and mixed ObjC+Swift frameworks that reference unbindable ObjC types — the emitter drops the unbindable declarations to a fixpoint so the rest of the binding still compiles. Both the source xcframeworks and the generated Swift wrapper xcframeworks compile cleanly across the suite.
 
 In addition, a growing set of **Apple system frameworks** bind end-to-end on every platform Apple ships them on (iOS, macOS, Mac Catalyst, tvOS where applicable) — StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, RealityKit, RealityFoundation, and ActivityKit (Live Activities, iOS). Pre-built NuGet packages ship as `SwiftBindings.Apple.{Framework}` — see [Apple Frameworks](Apple-Frameworks). Supporting these are Foundation conveniences carried by the shared `SwiftBindings.Apple` supplement: `AttributedString` / `LanguageIdentifier` value types (UTF-8 byte-buffer ABI) and key-value observing — Swift `@objc dynamic` properties get generated `Observe{Property}(…)` helpers that bridge KVO change notifications to C# callbacks.
 

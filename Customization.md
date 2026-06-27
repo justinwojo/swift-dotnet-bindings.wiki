@@ -34,6 +34,7 @@ The generator (run via `dotnet run --project src/Swift.Bindings/src -- --help` w
 | `--compile-bridge-only` | Compile existing `.SwiftUIBridge.swift` files into a `{Module}Bridge.xcframework` and update `binding-metadata.props`. Skips parsing and C# generation. Requires `--xcframework` and `-o`. |
 | `--objc` | Force the ObjC binding pipeline (auto-detected if not specified). |
 | `--config <path>` | Path to a `.swiftbindings.json` config file. Default: `.swiftbindings.json` in the current directory. |
+| `--strict-inputs` | Fail closed: turn recorded input degradations — dropped members, downgraded marshalling, unresolved dependencies, a protocol existential that fell back to `object` (`SWIFTBIND023`), or a *recognized* Xcode toolchain outside the tested range (`SWIFTBIND055`) — into a **non-zero exit** instead of emitting a quietly narrowed binding. A `SWIFTBIND055` raised only because no Xcode could be queried stays a warning even here ("couldn't verify" isn't "verified out of range"). Off by default. |
 | `-v, --verbose <level>` | `0` = silent, `1` = normal (default), `2` = debug |
 
 ---
@@ -348,15 +349,15 @@ Most users never need these. They exist for special cases (test harnesses, custo
 
 ### `IncludeSwiftBindingsRuntimeNative`
 
-Controls whether the `SwiftBindings.Runtime` package includes its platform-specific native helper dylib (`libSwiftBindingsRuntime.dylib` / `.xcframework`) as a `NativeReference`.
+Controls whether the `SwiftBindings.Runtime` package includes its native helper — packaged as the signed `SwiftBindingsRuntime.xcframework` (device + simulator framework slices, so it embeds into an `.ipa` as a signed `Frameworks/SwiftBindingsRuntime.framework` rather than a loose dylib; see [Publishing](Publishing#app-store-submission-and-native-packaging)).
 
 - **Default (`true`)**: The runtime ships the native bits; the SDK automatically adds them so that certain low-level closure / ownership lifetime hooks (e.g. `_SBClosureCtx`) use the real deinit logic.
-- **Set to `false`**: Skips the native dylib entirely. The runtime falls back to a managed implementation that intentionally preserves older leak behavior for certain edge cases (documented in test skips).
+- **Set to `false`**: Skips the native framework entirely. The runtime falls back to a managed implementation that intentionally preserves older leak behavior for certain edge cases (documented in test skips).
 
 **When to use `false`** (rare):
 
 - You are building a test app or consumer that directly references the Swift.Runtime project (not the NuGet) and hit the `install_name_tool` "`.dylib.tmp` rename" race inside `obj/` during parallel builds.
-- You are doing a fully custom native bundle where you want to control the dylib placement yourself.
+- You are doing a fully custom native bundle where you want to control the framework placement yourself.
 
 ```xml
 <PropertyGroup>
@@ -364,7 +365,7 @@ Controls whether the `SwiftBindings.Runtime` package includes its platform-speci
 </PropertyGroup>
 ```
 
-When set on a project reference or via `AdditionalProperties` in test orchestration, it is pushed through to the runtime's own build so both sides agree. On device (NativeAOT) builds the real dylib is still loaded via the framework reference when available; only simulator test scenarios typically disable it.
+When set on a project reference or via `AdditionalProperties` in test orchestration, it is pushed through to the runtime's own build so both sides agree. On device (NativeAOT) builds the real native helper is still loaded via the framework reference when available; only simulator test scenarios typically disable it.
 
 See [Ownership](Ownership) and the closure lifetime tests for the exact hooks that depend on the native deinit.
 
