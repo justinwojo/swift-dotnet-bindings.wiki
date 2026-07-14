@@ -301,6 +301,8 @@ Some libraries have public APIs that reference internal types, causing wrapper c
 </PropertyGroup>
 ```
 
+**Use this to triage, not to ship.** `false` downgrades the wrapper-compile failure to a warning so you can build, run, and see which members throw `DllNotFoundException` (only the wrapper-carried `SBW_…`/`SBSW_…` symbols — constructors, destroy, async — fail; the source native still carries everything else). The real remedy is to make the wrapper compile, then set it back to `true`. See [Using `SwiftWrapperRequired=false` to triage, not to ship](Troubleshooting#using-swiftwrapperrequiredfalse-to-triage-not-to-ship).
+
 ### Overriding a placeholder version
 
 If the xcframework uses Xcode's default "1.0" version (`SWIFTBIND020`):

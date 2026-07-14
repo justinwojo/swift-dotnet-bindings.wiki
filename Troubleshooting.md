@@ -192,6 +192,19 @@ Some libraries have public APIs that use `@usableFromInline internal` types. The
 
 **Fix:** The affected members will still appear in the C# bindings but won't have wrapper-based features (async, ArraySlice normalization). The core bindings remain usable. File an issue if this blocks a critical API.
 
+### Using `SwiftWrapperRequired=false` to *triage*, not to ship
+
+When wrapper compilation fails, the build stops with `SWIFTBIND051` (wrapper required but failed). Setting `<SwiftWrapperRequired>false</SwiftWrapperRequired>` downgrades that hard error to a warning so the build completes with the C# bindings and **no wrapper library**. Treat this strictly as an **exploration / triage aid** — a way to get a running app so you can see *which* members actually depend on the wrapper — and **never as a shipping configuration**. A binding shipped with `false` silently omits its wrapper-carried surface from every consumer.
+
+What actually happens with the flag on:
+
+- **The native carrier self-heals — nothing vanishes from packaging.** The generated consumer `.targets` reference the original source xcframework under a *wrapper-absent fallback* guard, so when no wrapper is produced the source native library stays the runtime carrier. You do not lose the source library, only the wrapper's added symbols.
+- **Only the wrapper's own P/Invokes fail.** The wrapper library carries the generated thunk symbols — the `SBW_…` (C calling convention) and `SBSW_…` (Swift calling convention) entry points that back **constructors, `deinit`/destroy, and async methods** (and a few other wrapper-carried features). With no wrapper library on disk, calling one of those members throws `DllNotFoundException` at runtime. Every **direct** P/Invoke into the source dylib (most plain methods, property accessors, and free functions) still resolves and works.
+
+So the flag turns a whole-build failure into a precise runtime signal: build with it on, run the app, and each `DllNotFoundException` names a member that genuinely needs the wrapper. Use that map to decide what to fix.
+
+**The real fix is to make the wrapper compile** — resolve the "No such module" dependency or the `@usableFromInline internal` type reference above (and read the `SWIFTBIND050` build output). Once the wrapper compiles, set `SwiftWrapperRequired` back to `true` (the default) before packing or committing, so a future wrapper regression fails the build instead of silently dropping API.
+
 ---
 
 ## Linker Errors When Consuming Bindings
