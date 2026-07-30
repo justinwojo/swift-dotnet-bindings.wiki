@@ -292,7 +292,27 @@ public Task<UIImage> LoadImageAsync(NSUrl url, CancellationToken cancellationTok
 public Task ValidateAsync(CancellationToken cancellationToken = default) { ... }
 ```
 
-Async methods are emitted with the standard `CancellationToken cancellationToken = default` trailing parameter (via `CancellationTaskEmitter`). The generator creates a Swift wrapper function that bridges the async boundary using a `@_cdecl` callback. The C# side uses `TaskCompletionSource<T>` to convert the callback into a standard .NET `Task`. Throwing variants surface `SwiftException<TError>`. Implementing a Swift `async` protocol requirement *from C#* is also supported for primitive shapes — see [Supported Features](Supported-Features#implementing-async-protocol-requirements-from-c).
+Async methods are emitted with the standard `CancellationToken cancellationToken = default` trailing parameter — including on members that come from a cross-module extension. The generator creates a Swift wrapper function that bridges the async boundary using a `@_cdecl` callback. The C# side uses `TaskCompletionSource<T>` to convert the callback into a standard .NET `Task`. Throwing variants surface `SwiftException<TError>`. Implementing a Swift `async` protocol requirement *from C#* is also supported for primitive shapes — see [Supported Features](Supported-Features#implementing-async-protocol-requirements-from-c).
+
+### Cancellation semantics
+
+Cancelling the token completes the returned `Task` as **`Canceled`** — `await` throws `OperationCanceledException`, it does not fault with some other exception:
+
+```csharp
+using var cts = new CancellationTokenSource();
+var task = obj.LoadImageAsync(url, cts.Token);
+cts.Cancel();
+
+try { var image = await task; }
+catch (OperationCanceledException) { /* the canonical .NET shape */ }
+```
+
+Two details worth knowing:
+
+- **A token that is already cancelled short-circuits**: the binding returns an already-cancelled `Task` without calling into Swift at all.
+- **For a real Swift `async` method the Swift task is also cancelled**, by calling Swift's `Task.cancel()`. That is Swift's *cooperative* cancellation, so the Swift function stops early only where it checks `Task.isCancelled` / `Task.checkCancellation()` — exactly as it would from Swift. The C# `Task` becomes `Canceled` immediately either way, so a Swift function that ignores cancellation keeps running to completion in the background after you have already observed the cancellation.
+
+A `Task` overload synthesized over a Swift **completion-handler** API (as opposed to a real Swift `async` function) is different: there is no Swift task to cancel, so the token cancels the returned `Task` only and the underlying operation runs to completion. The generated XML doc on the `cancellationToken` parameter says which one you have.
 
 ---
 
@@ -446,6 +466,10 @@ public static MyType operator +(MyType lhs, MyType rhs) { ... }
 ```
 
 Comparison operators auto-synthesize their complement (`==`/`!=`, `<`/`>`, `<=`/`>=`).
+
+An operator's result may be a value type, a **class**, an enum, or a bridged type such as `String` — the result is marshalled to the projected C# type rather than handed back as a raw pointer.
+
+> **Operators declared on a class do not round-trip at runtime yet.** An operator whose parent is a **frozen struct** gets a C-convention wrapper and works on both runtimes. An operator whose parent is a **class** compiles, but the class operands cross as handles under the Swift calling convention, which both Mono and NativeAOT reject before the call runs. Until class parents get their own wrappers, call the equivalent named method if the library offers one, or add a Swift shim that takes the operands as parameters. Operators on structs are unaffected.
 
 ---
 

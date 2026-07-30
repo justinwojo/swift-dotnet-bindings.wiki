@@ -48,6 +48,8 @@ The generator covers the full breadth of Swift's type system:
 
 Bindings run on both Apple Silicon (`arm64`) and Intel (`x86_64`): pre-built `SwiftBindings.Apple.*` packages ship both native slices, and for your own bindings the SDK emits an `x86_64` slice automatically whenever the source xcframework includes one.
 
+**A library with corners we can't bind is meant to yield a partial binding, not a broken one.** In standalone generation the tool compiles the C# it emitted before publishing it, withdraws what doesn't compile, and records each withdrawal with a reason — so unsupported Swift shapes are surfaced as documented gaps rather than left to fail in your build. See [Known Limitations](Known-Limitations) for what those gaps are.
+
 ## Validated Against Real Libraries
 
 The compile gate runs against a broad suite of real-world Swift and Objective-C frameworks — Alamofire, Nuke, Kingfisher, Lottie, CryptoSwift, the Stripe family, GRDB, RxSwift, BlinkID, Realm, Stripe3DS2, the Firebase/Google SDK family, SDWebImage, CocoaLumberjack, and more. See [Supported Features](Supported-Features) for details.

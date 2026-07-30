@@ -20,6 +20,7 @@
 - [Troubleshooting](Troubleshooting)
 - [Known Limitations](Known-Limitations)
 - [Version Coexistence](Version-Coexistence)
+- [Platform Compatibility](Platform-Compatibility)
 - [Ownership](Ownership)
 - [Architecture](Architecture)
 

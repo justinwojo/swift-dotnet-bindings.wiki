@@ -14,6 +14,8 @@
   ```
 - A compiled **dynamic** `.xcframework` (Swift or Objective-C). Swift frameworks must be built with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. See [Troubleshooting](Troubleshooting#generator-crash-or-emptyincomplete-output) if you're unsure. ObjC frameworks work as-is. The framework type is auto-detected — no flags needed.
 
+> **What versions do my consumers need?** A generated binding targets `net10.0-ios26.0` and runs on iOS 15+ devices. For exactly how the .NET, Apple SDK, and minimum-OS versions propagate to people who consume your binding — and which of them changes when the tooling is bumped — see [Platform Compatibility](Platform-Compatibility).
+
 > **Common pitfall: generator produces empty/incomplete output or crashes**
 >
 > The most frequent cause is missing ABI metadata: the xcframework was not built with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES` (required for Swift to emit `.swiftinterface` files that the parser consumes).
@@ -187,12 +189,17 @@ dotnet run --project src/Swift.Bindings/src -- \
 
 | File | Purpose |
 |------|---------|
-| `{Module}.cs` | C# bindings (P/Invoke declarations, type wrappers) |
-| `{Module}.swift` | Swift wrapper (async, protocol dispatch, etc.) |
+| `{Module}.cs` | Module prelude — shared header, free functions, module-level trailers |
+| `{Module}.Types.{Type}.cs` | C# bindings, **one file per top-level type** (P/Invoke declarations, type wrappers). A nested type stays in its parent's file. |
+| `{Module}.Wrapper.swift` | Swift wrapper (async, protocol dispatch, etc.) |
 | `{Module}SwiftBindings.xcframework/` | Compiled Swift wrapper |
 | `{Module}.SwiftUIBridge.cs` + `.swift` | SwiftUI bridge (if views detected) |
 | `{Module}.Swift.{Platform}.csproj` + `.targets` | Ready-to-build project and NuGet targets |
+| `{Module}.api-surface.md` | Generated member list — the emitted methods and free functions, grouped by containing type |
 | `binding-report.json` | Coverage report — what was bound and what was skipped |
+| `binding-failure-report.json` | Written **only when generation fails** — structured evidence for the failure. Cleared by the next successful run. |
+
+> **File names use the C# namespace**, which defaults to the Swift module name (see [Customization](Customization) if you override it). The C# output was a single `{Module}.cs` in earlier releases; it is now split so a type's generated code is easy to find and diff. Nothing about the public API changed — the generated project compiles the whole `{Module}.Types.*.cs` set for you. `{Module}.api-surface.md` is regenerated on every build from the members the generator actually emitted, so it's a closer answer to "what does this binding expose?" than the Swift source — point a README's member list at it rather than transcribing by hand. It currently lists methods and free functions; properties and subscripts are not enumerated yet, so their absence there doesn't mean the binding lacks them.
 
 **ObjC frameworks** (auto-detected):
 
@@ -273,6 +280,8 @@ Every generator run produces a `binding-report.json` showing what was bound and 
 ```
 
 Skipped members include a reason (e.g., `UnsupportedSignature`, `UnsupportedClosure`, `AnyTypeFallback`). The report helps you understand coverage gaps and decide if manual Swift wrappers are needed. See [Troubleshooting — Binding Report Analysis](Troubleshooting#binding-report-analysis) for the full list of skip reasons.
+
+> **A skipped member is meant to cost you that member, not your build.** In standalone generation (`--xcframework`), the generator compiles the C# it just emitted; anything that doesn't compile is withdrawn and the module re-emitted without it, until what remains compiles clean. If that can't be reached, the generator fails the run and writes `binding-failure-report.json` rather than handing you a package that breaks downstream. The intent is a partial binding with those members documented as absent. (Under the MSBuild SDK the wrapper and C# are compiled by the project build, so that check happens there instead.) Each drop also leaves an inline `// Unsupported: …` comment at its site in the generated C#.
 
 ---
 

@@ -35,6 +35,9 @@ The generator (run via `dotnet run --project src/Swift.Bindings/src -- --help` w
 | `--objc` | Force the ObjC binding pipeline (auto-detected if not specified). |
 | `--config <path>` | Path to a `.swiftbindings.json` config file. Default: `.swiftbindings.json` in the current directory. |
 | `--strict-inputs` | Fail closed: turn recorded input degradations — dropped members, downgraded marshalling, unresolved dependencies, a protocol existential that fell back to `object` (`SWIFTBIND023`), or a *recognized* Xcode toolchain outside the tested range (`SWIFTBIND055`) — into a **non-zero exit** instead of emitting a quietly narrowed binding. A `SWIFTBIND055` raised only because no Xcode could be queried stays a warning even here ("couldn't verify" isn't "verified out of range"). Off by default. |
+| `--no-verify-csharp` | Opt out of the in-generator C# verification gate. By default a standalone, wrapper-compiling generation builds the emitted `.csproj` and fails publication (`SWIFTBIND113`) when the generated C# does not compile, rather than shipping a binding whose consumer build breaks. Pass this when the binding is already compiled downstream (the MSBuild SDK's own two-pass build does) to skip the redundant build. Inert in `--sdk-mode` and when no wrapper is compiled. |
+| `--verification-package-feed <dir>` | A run-scoped NuGet feed directory the in-generator C# verification build restores from *in addition* to your configured sources. Lets a multi-module run resolve an in-run sibling binding's package locally during verification — an orchestrator packs each sibling into this feed in dependency order before verifying the dependent — without changing the emitted `.csproj`'s consumer-facing `PackageReference`. Additive only: an empty feed or an un-packed sibling still fails restore rather than passing silently. Setting it disables the verification cache, since the feed isn't part of the cache key. |
+| `--emit-input-graph <path>` | Write the binding input graph's dependency-first module order and the real (import-derived) inter-module dependencies to this JSON path, for an orchestrator that needs to pack multi-module siblings in topological order. Advisory only — never fails generation. |
 | `-v, --verbose <level>` | `0` = silent, `1` = normal (default), `2` = debug |
 
 ---
@@ -58,7 +61,7 @@ When using the `SwiftBindings.Sdk`, these MSBuild properties can be set in your 
 | Property | Default | Description |
 |----------|---------|-------------|
 | `SwiftWrapperArchitectures` | `all` | Which platform slices to compile the Swift wrapper for. `simulator` = simulator only (fastest builds), `device` = device only, `all` = both simulator and device. The SDK defaults to `all` so that `dotnet pack` always succeeds (the CLI defaults to `simulator`). Override to `simulator` during development for faster iteration — but remember to set back to `all` before packing. |
-| `SwiftWrapperRequired` | `true` | Whether a Swift wrapper compilation failure should be a build error (`true`) or a warning (`false`). Set to `false` for libraries with known internal type issues where wrapper compilation cannot succeed. When the wrapper fails, constructor, destroy, and async wrapper features are unavailable — affected methods throw `DllNotFoundException` at runtime, but direct P/Invoke bindings still work. |
+| `SwiftWrapperRequired` | `true` | Whether "no usable Swift wrapper was produced" (`SWIFTBIND051` — either compilation failed, or the generated C# couldn't be reconciled against the symbols that survived it) should be a build error (`true`) or a warning (`false`). Set to `false` for libraries with known internal type issues where wrapper compilation cannot succeed. When there's no wrapper, constructor, destroy, and async wrapper features are unavailable — affected methods throw `DllNotFoundException` at runtime, but direct P/Invoke bindings still work. Does **not** downgrade `SWIFTBIND056` (an explicitly-requested architecture that failed to build). |
 
 ### NuGet Packaging
 
@@ -161,9 +164,12 @@ Declares a dependency xcframework that your library imports. Each item adds a `-
 
 | Metadata | Required | Description |
 |----------|----------|-------------|
-| `PackageId` | For NuGet pack | NuGet package ID for the dependency. Used to generate a `<PackageReference>` in the NuGet package so consumers get the dependency automatically. Build warns (`SWIFTBIND040`) if missing. |
-| `PackageVersion` | For NuGet pack | NuGet package version for the dependency. Paired with `PackageId`. Build warns (`SWIFTBIND040`) if missing. |
+| `PackageId` | For NuGet pack | NuGet package ID for the dependency. Used to generate a `<PackageReference>` in the NuGet package so consumers get the dependency automatically. `dotnet pack` **fails** with `SWIFTBIND040` if missing; a plain build is unaffected. |
+| `PackageVersion` | For NuGet pack | NuGet package version for the dependency. Paired with `PackageId`. `dotnet pack` **fails** with `SWIFTBIND040` if missing. |
 | `ModuleDatabasePath` | No | Path to a dependency module database XML (e.g., `DependencyDatabase.xml`). Enables cross-module type resolution — the generator can resolve types from the dependency instead of falling back to `AnyType`. Build warns (`SWIFTBIND073`) if the path doesn't exist. |
+| `NativeOnly` | No | Set to `true` to declare that none of the dependency's types can reach the generated C#, opting the item out of the managed-reference check described below. |
+
+> **`SwiftFrameworkDependency` is the native half only.** It adds the `-F` search path the Swift wrapper compile needs, but it does **not** put the dependency's C# assembly on this project's compile. If any generated member names one of the dependency's types, the build fails with `CS0246`. Declare the matching managed reference alongside it — `<PackageReference Include="Dep.Swift.iOS" Version="1.0.0" />` for package consumption, or a `<ProjectReference>` to the dependency's binding project for local source builds. The SDK checks this before compiling and fails with **`SWIFTBIND081`** when a `PackageId`-bearing dependency has no matching managed reference; add `NativeOnly="true"` to the item if the dependency is genuinely native-only.
 
 ```xml
 <SwiftFrameworkDependency Include="../Dep.xcframework"
@@ -252,13 +258,15 @@ rm obj/Debug/net10.0-ios/swift-binding/swift-binding.stamp
 dotnet build
 ```
 
+> **After a *failed* build you don't need this.** The stamp is written only once generation has succeeded, so a failed generation leaves no up-to-date stamp and the next `dotnet build` re-runs generation on its own. Deleting the stamp is for forcing a rebuild after a *successful* one — e.g. when you changed something the fingerprint doesn't cover.
+
 ---
 
 ## Implicit SDK Behavior
 
 The SDK sets several properties automatically that you generally don't need to configure:
 
-- **Warning suppressions** — `CS0169` (unused field), `CA1420` (P/Invoke safety), and `SB0001`–`SB0004` (Swift binding diagnostics) are suppressed by default. If you need to re-enable any, remove them from `<NoWarn>` in your project file.
+- **Warning suppressions** — `CS0169` (unused field), `CS0414` (assigned-but-unused field), `CA1420` (P/Invoke safety), and `SB0001`–`SB0004` (Swift binding diagnostics) are suppressed **inside the binding project**, which can't avoid warnings about its own generated code. Consuming projects still see all of them. If you need to re-enable any, remove them from `<NoWarn>` in your project file. Note that `SB0005`, `SB0006` and `SB0008` are deliberately *not* suppressed — and `SB0006` is a compile error by design.
 - **`AllowUnsafeBlocks`** — Enabled for Swift bindings (required for P/Invoke marshalling). Disabled for ObjC bindings.
 - **`DisableRuntimeMarshallingAttribute`** — Applied automatically for Swift bindings (required by `LibraryImport`).
 - **`Nullable`** and **`ImplicitUsings`** — Both enabled.
@@ -301,7 +309,9 @@ Some libraries have public APIs that reference internal types, causing wrapper c
 </PropertyGroup>
 ```
 
-**Use this to triage, not to ship.** `false` downgrades the wrapper-compile failure to a warning so you can build, run, and see which members throw `DllNotFoundException` (only the wrapper-carried `SBW_…`/`SBSW_…` symbols — constructors, destroy, async — fail; the source native still carries everything else). The real remedy is to make the wrapper compile, then set it back to `true`. See [Using `SwiftWrapperRequired=false` to triage, not to ship](Troubleshooting#using-swiftwrapperrequiredfalse-to-triage-not-to-ship).
+**Use this to triage, not to ship.** `false` downgrades `SWIFTBIND051` — "no usable Swift wrapper was produced" — to a warning so you can build, run, and see which members throw `DllNotFoundException` (only the wrapper-carried `SBW_…`/`SBSW_…` symbols — constructors, destroy, async — fail; the source native still carries everything else). The real remedy is to make the wrapper compile, then set it back to `true`. See [Using `SwiftWrapperRequired=false` to triage, not to ship](Troubleshooting#using-swiftwrapperrequiredfalse-to-triage-not-to-ship).
+
+It does not downgrade everything. `SWIFTBIND056` — an architecture you explicitly requested via `<SwiftTargetArchitectures>` failed to build and wasn't folded into the fat wrapper — stays a build error regardless, because a wrapper narrower than the one you asked for fails at the consumer's RID. Use `<SwiftTargetArchitectures>auto</SwiftTargetArchitectures>` if you want a best-effort degrade instead.
 
 ### Overriding a placeholder version
 

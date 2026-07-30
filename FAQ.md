@@ -13,7 +13,7 @@ Yes! The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-pack
 - **[SwiftBindings.Nuke](https://www.nuget.org/packages/SwiftBindings.Nuke/)** — async image loading ([Nuke](https://github.com/kean/Nuke))
 - **[SwiftBindings.Lottie](https://www.nuget.org/packages/SwiftBindings.Lottie/)** — animation playback ([Lottie](https://github.com/airbnb/lottie-ios))
 
-…plus pre-built bindings for a growing set of **Apple frameworks** (StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, RealityKit, RealityFoundation, ActivityKit), each shipped as `SwiftBindings.Apple.{Framework}`. See [Apple Frameworks](Apple-Frameworks) for the full list.
+…plus pre-built bindings for a growing set of **Apple frameworks** (StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, RealityKit, RealityFoundation, Matter, MatterSupport, ActivityKit), each shipped as `SwiftBindings.Apple.{Framework}`. See [Apple Frameworks](Apple-Frameworks) for the full list.
 
 Just install with `dotnet add package SwiftBindings.Nuke` (or any other package) and start using it immediately — no generator, no xcframework, no Swift knowledge needed. There's also a [sample .NET for iOS app](https://github.com/justinwojo/swift-dotnet-packages/tree/main/samples/SwiftBindingsSamples) showing the third-party packages in action.
 
@@ -88,7 +88,15 @@ No — the GC finalizer calls `swift_release` automatically (just like Xamarin's
 
 ### How much of a library's API gets bound?
 
-The great majority of members. The `binding-report.json` in the output directory documents exactly what was bound and what was skipped (with reasons). See [Binding Report](Getting-Started#binding-report).
+The great majority of members. The `binding-report.json` in the output directory documents exactly what was bound and what was skipped (with reasons). See [Binding Report](Getting-Started#binding-report). For the list of members the generator actually emitted, read `{Module}.api-surface.md`, which is regenerated from the emitted surface on every build (methods and free functions today — properties and subscripts aren't enumerated yet).
+
+### What happens to the parts of my library that aren't supported?
+
+They're left out, on purpose, and written down. The aim is a **partial binding that compiles** rather than a binding that breaks your app's build.
+
+In standalone generation (`--xcframework`), the generator **compiles the C# it just emitted** before publishing it. If a member doesn't compile, that member is withdrawn and the module is re-emitted without it, repeating until what's left compiles clean. If the emitted code can't be brought to a clean compile, generation fails outright (with a `binding-failure-report.json`) rather than handing you a package that breaks later. Under the MSBuild SDK the wrapper and C# are compiled by the project build instead, so the check happens there rather than inside the generator.
+
+Every withdrawn member is recorded in two places: an inline `// Unsupported: …` comment at the drop site in the generated C#, and a classified entry in `binding-report.json` with a reason, details, and a recommended workaround. Some members are deliberately kept *visible but uninvokable* instead — marked `[Obsolete]` with a diagnostic ID and throwing `NotSupportedException` — when it's more useful to see at compile time that the right API exists and isn't bridgeable yet than to find it silently absent.
 
 ### What about SwiftUI views?
 

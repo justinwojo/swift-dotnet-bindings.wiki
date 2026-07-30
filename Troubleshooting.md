@@ -28,6 +28,24 @@ dotnet workload install tvos          # for net10.0-tvos
 
 ---
 
+## Start Here: A Failed Generation Leaves a Report
+
+When generation fails, the generator writes **`binding-failure-report.json`** into the output directory (alongside `binding-report.json`) and echoes up to five blocking diagnostics to the console. **Read that file first** — it records the single terminal reason the run failed and which declarations were implicated, which is often enough to skip the rest of this page.
+
+| Field | What it tells you |
+|-------|-------------------|
+| `Outcome.Kind` | The one terminal classification for the run — e.g. `WrapperCompileFailure`, `CSharpVerificationFailure`, `RecoveryNonConvergence`, `NoUsableSurface`, `InputClosureUnsatisfied`, `RequiredInputMissing`, `InvalidConfiguration`, `ObjCPipelineFailure`. |
+| `Outcome.ReasonCode` | The `SWIFTBIND…` code that fired, so you can look it up in the tables on this page. |
+| `Outcome.Stage` | Which stage of the pipeline it happened in — `Parse`, `Plan`, `Emit`, `SwiftCompile`, `CSharpCompile`, `AbiValidation`, … |
+| `Diagnostics[]` | The blocking compiler/tool diagnostics. Each is tagged with the plane it came from — `SwiftCompiler`, `CSharpCompiler`, or `Generator` — plus its `Code`, `Message`, and a source `Span` when one is known. |
+| `AttributedUnits[]` | The declarations the failure was attributed to, each with a `Confidence`. Start here when a diagnostic doesn't obviously point at a member. |
+| `Input` | The exact `.swiftinterface` / ABI JSON / dylib / TBD paths the run consumed, plus a `Fingerprint` — this is what to attach to a bug report. |
+| `ArtifactPaths[]` | The output directory, plus the artifact manifest and emission report when the run got far enough to write them — where to look for everything else. |
+
+The report carries a `SchemaVersion` and is intended to change additively — fields get added, not removed — so tooling can keep reading it across releases. A later **successful** generation into the same output directory deletes a stale report — if the file is there, it describes the current state.
+
+---
+
 ## MSBuild SDK Errors
 
 These errors come from the SDK's build targets and have clear remediation steps.
@@ -46,9 +64,11 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | `SWIFTBIND031` | Wrapper xcframework missing device or simulator slice | Verify your source xcframework contains both device and simulator platform slices. If it only has one, rebuild the xcframework with both architectures, or set `<IsPackable>false</IsPackable>` for local-only use. |
 | `SWIFTBIND035` | Cannot resolve platform version for NuGet pack | NuGet requires a version-qualified Apple TFM (e.g., `net10.0-ios26.2`) for `buildTransitive/` paths. Either install the platform workload (`dotnet workload install ios`) so the SDK can resolve `TargetPlatformVersion` automatically, or set a versioned TFM explicitly in `<TargetFramework>`. |
 | `SWIFTBIND040` | `SwiftFrameworkDependency` missing metadata | Add `PackageId` and `PackageVersion` metadata to each `<SwiftFrameworkDependency>` item for correct NuGet dependency propagation |
-| `SWIFTBIND050` | Swift wrapper compilation failed | Check for missing dependency frameworks. Use `<ProjectReference>` (auto-resolved), `<SwiftFrameworkDependency>`, or `--framework-dependency`. C# bindings remain valid — wrapper-dependent methods will throw `DllNotFoundException` at runtime. |
-| `SWIFTBIND051` | Wrapper compilation required but failed | The wrapper xcframework failed to compile and `SwiftWrapperRequired` is `true` (default). Constructor, destroy, and async wrappers will be unavailable at runtime. Fix the wrapper compilation error (see SWIFTBIND050), or set `<SwiftWrapperRequired>false</SwiftWrapperRequired>` to downgrade to a warning. |
+| `SWIFTBIND050` | xcframework slicing failed | The generator could not extract a platform slice from the source xcframework: no slice matches the requested platform, a slice named in `Info.plist` is missing on disk, the target RID is unrecognized, or the file copy itself failed. Verify the xcframework is well-formed (`plutil -p Library.xcframework/Info.plist`) and contains a slice for the platform you target. This is **not** a wrapper-compilation failure — that's `SWIFTBIND051`. |
+| `SWIFTBIND051` | No usable Swift wrapper was produced | Either wrapper compilation failed, or it compiled and the generated C# could not be reconciled against the symbols that survived (look for `SWIFTBIND057` earlier in the log). Constructors, destroy, and async wrappers are unavailable — members that depend on them throw `DllNotFoundException` at runtime. Fix the underlying wrapper error (see [Swift Wrapper Compilation Failures](#swift-wrapper-compilation-failures)). `<SwiftWrapperRequired>false</SwiftWrapperRequired>` downgrades this to a warning — for triage only, [see below](#using-swiftwrapperrequiredfalse-to-triage-not-to-ship). |
 | `SWIFTBIND052` | SwiftUI bridge compilation failed | Bridge `.swift` files were generated but couldn't be compiled. SwiftUI bridge sessions will throw `DllNotFoundException` at runtime. The main bindings are unaffected. Check for missing dependency frameworks. |
+| `SWIFTBIND056` | Explicitly requested wrapper architecture not produced | You set `<SwiftTargetArchitectures>` and at least one requested architecture failed to build and was not folded into the fat wrapper. **Always an error** — `SwiftWrapperRequired=false` does not downgrade it, because shipping a narrower wrapper than you asked for silently drops that architecture at the consumer's RID. Resolve the per-architecture compile failure (a `swiftc` timeout on a contended machine is relieved by raising `<SwiftWrapperCompileTimeoutSeconds>`), or set `<SwiftTargetArchitectures>auto</SwiftTargetArchitectures>` to allow a best-effort degrade. |
+| `SWIFTBIND057` | Stripped wrapper symbol could not be rewritten into a throwing stub | A generated member calls a wrapper symbol that wrapper compilation stripped, and its shape couldn't be rewritten safely. Shipping it would throw `EntryPointNotFoundException` on first use, so generation fails instead. This is a generator defect — [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the xcframework. Surfaces to the build as `SWIFTBIND051`. |
 | `SWIFTBIND055` | Xcode toolchain unverified or out of the tested range | The active Xcode version couldn't be determined (no queryable Xcode / unparseable banner), or its major version is below the supported floor or above the tested ceiling. The bindings may still work but aren't verified on this toolchain — install a supported Xcode. `--strict-inputs` fails closed **only** when a recognized version is out of range; a toolchain that simply can't be queried stays a warning ("couldn't verify" isn't "verified out of range"). |
 | `SWIFTBIND060` | Dependency detected but xcframework not found | Use `--framework-dependency` (CLI) or `<SwiftFrameworkDependency>` (SDK) to provide the dependency xcframework. |
 | `SWIFTBIND062` | SDK generate hook not wired | The SDK's MSBuild generate hook didn't run before compilation — broken target wiring rather than a binding problem. Ensure the consuming project uses a matching `SwiftBindings.Sdk` / Apple workload version; [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) if it persists. |
@@ -60,11 +80,13 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | `SWIFTBIND072` | Invalid module database XML | Verify XML validity; regenerate by building the dependency project. |
 | `SWIFTBIND073` | Module database path doesn't exist (SDK), or dependency ABI parse failure (CLI) | **SDK**: Build dependency project first, or remove `ModuleDatabasePath` metadata. **CLI**: An explicit `--framework-dependency` xcframework could not be parsed — verify the xcframework is valid and was built with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. |
 | `SWIFTBIND080` | Cross-module dependency detected, no sibling project found | Add a `<ProjectReference>` to the dependency binding project, or use `<SwiftFrameworkDependency>` with `PackageId`/`PackageVersion` for NuGet. The warning message includes both options with concrete paths. |
+| `SWIFTBIND081` | `SwiftFrameworkDependency` declared with no managed reference | `<SwiftFrameworkDependency>` resolves the dependency's xcframework for **native** generation only — it does not put the dependency's C# assembly on this project's compile, so any generated member naming one of its types fails with `CS0246`. Add the matching `<PackageReference>` (NuGet) or `<ProjectReference>` (local source) alongside it. If the dependency is genuinely native-only and none of its types can reach the generated C#, mark the item `NativeOnly="true"` to opt out. |
 | `SWIFTBIND090` | Internal validation: incompatible parameter(s) | Internal validation detected an issue with the generated binding for this method (incompatible parameter types). This method may not work correctly at runtime. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with your xcframework. |
 | `SWIFTBIND091` | Internal validation: incompatible return type | Internal validation detected an issue with the generated binding for this method (incompatible return type). This method may not work correctly at runtime. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with your xcframework. |
 | `SWIFTBIND092` | Internal validation: cross-module reference mismatch | Internal validation detected an issue with the generated binding for this method (cross-module reference mismatch). This method may not work correctly at runtime. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with your xcframework. |
 | `SWIFTBIND093` | Internal validation: incorrect library target | Internal validation detected an issue with the generated binding for this method (incorrect library target). This method may not work correctly at runtime. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with your xcframework. |
 | `SWIFTBIND094` | Internal validation: calling convention mismatch | Internal validation detected an issue with the generated binding for this method (calling convention mismatch). This method may not work correctly at runtime. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with your xcframework. |
+| `SWIFTBIND095` | ABI contract validation failed | One or more generated P/Invokes bind a native symbol in a way that compiles but is wrong at the call boundary. Generation **fails** rather than writing a binding that breaks on first use. Always a generator defect — [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the xcframework; the message lists each violation. |
 | `SWIFTBIND100` | `<SwiftPackage>` used (not yet available) | SPM support is planned. Build your SPM package into an xcframework first, then use `<SwiftFramework>`. |
 
 ### Error Categories
@@ -77,13 +99,13 @@ These errors come from the SDK's build targets and have clear remediation steps.
 
 **Pack TFM (SWIFTBIND035):** NuGet pack requires a version-qualified Apple TFM (e.g., `net10.0-ios26.2`) so it can place files under `buildTransitive/{tfm}/`. Install the matching platform workload or specify a versioned `<TargetFramework>` explicitly. This is a hard error at pack time, not a warning.
 
-**Dependencies (SWIFTBIND040, SWIFTBIND060, SWIFTBIND070-073, SWIFTBIND080):** The library imports another Swift framework that wasn't provided. These are the most common errors for multi-framework projects. See [Framework Dependencies](#no-such-module-in-swift-wrapper) below.
+**Dependencies (SWIFTBIND040, SWIFTBIND060, SWIFTBIND070-073, SWIFTBIND080-081):** The library imports another Swift framework that wasn't provided, or was provided for native generation only. These are the most common errors for multi-framework projects. See [Framework Dependencies](#no-such-module-in-swift-wrapper) below. `SWIFTBIND081` is the specific case where `<SwiftFrameworkDependency>` was declared without the matching managed reference.
 
-**Wrapper Compilation (SWIFTBIND050-052):** The Swift wrapper or bridge library failed to compile. The C# bindings are still valid — only wrapper-dependent features (constructors, destructors, async methods) or SwiftUI bridge sessions are affected. Set `<SwiftWrapperRequired>false</SwiftWrapperRequired>` to downgrade wrapper errors to warnings. Bridge failures (`SWIFTBIND052`) are always warnings.
+**Wrapper Compilation (SWIFTBIND051, SWIFTBIND052, SWIFTBIND056, SWIFTBIND057):** The Swift wrapper or SwiftUI bridge library couldn't be produced. The C# bindings are still valid — only wrapper-dependent features (constructors, destructors, async methods) or SwiftUI bridge sessions are affected. `SWIFTBIND051` is the general "no usable wrapper" gate and is the one `<SwiftWrapperRequired>false</SwiftWrapperRequired>` downgrades to a warning. Two are **not** downgradable: `SWIFTBIND056` (an architecture you explicitly requested via `<SwiftTargetArchitectures>` didn't build) and `SWIFTBIND057` (a generator-side reconciliation defect, which then surfaces as `SWIFTBIND051`). Bridge failures (`SWIFTBIND052`) are always warnings. `SWIFTBIND050` is *not* in this family — it's xcframework slicing.
 
 **NuGet Pack (SWIFTBIND030-031):** Pack validation failures. Ensure both device and simulator slices are compiled before packing.
 
-**ABI Contract (SWIFTBIND090-094):** Internal consistency checks on generated P/Invoke signatures. These are rare and indicate the generator produced a binding that may not work correctly at runtime. If you see one, [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the xcframework and generated output.
+**ABI Contract (SWIFTBIND090-096):** Internal consistency checks on generated P/Invoke signatures. `SWIFTBIND090-094` are per-method warnings; `SWIFTBIND095` fails generation outright when a P/Invoke would compile but be wrong at the call boundary, and `SWIFTBIND096` fails closed when the generator's own two validation paths disagree. All are rare and all indicate the generator produced (or nearly produced) a binding that would not work correctly at runtime. If you see one, [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the xcframework and generated output.
 
 **Input fidelity (SWIFTBIND023, SWIFTBIND055):** The generator could bind the input only in a degraded form — a protocol existential that fell back to `object` (`SWIFTBIND023`), or a recognized Xcode toolchain outside the tested range (`SWIFTBIND055`). These are warnings by default so a binding still builds; pass **`--strict-inputs`** to turn a recorded degradation into a non-zero generator exit rather than shipping a quietly narrowed binding. (A `SWIFTBIND055` raised only because no Xcode could be queried is *not* a recorded degradation — it stays a warning even under `--strict-inputs`.)
 
@@ -93,13 +115,19 @@ These errors come from the SDK's build targets and have clear remediation steps.
 
 ## Generator Errors
 
-These errors come from the generator CLI (not MSBuild) and are thrown as exceptions during xcframework analysis.
+These come from the generator itself rather than the MSBuild targets — some as exceptions during xcframework analysis, some as fail-closed gates that stop generation instead of publishing a binding that would be wrong. Each one also lands in `binding-failure-report.json` as the run's `Outcome.ReasonCode`.
 
 | Code | Message | Fix |
 |------|---------|-----|
 | `SWIFTBIND101` | Static xcframework detected | Rebuild the framework as a dynamic library (`MACH_O_TYPE = mh_dylib`). [Details below.](#swiftbind101-static-xcframework-detected) |
 | `SWIFTBIND102` | No Swift module found | This may be an ObjC framework (auto-detected) or a Swift framework without library evolution. [Details below.](#swiftbind102-no-swift-module-found) |
 | `SWIFTBIND103` | swift-frontend failed to extract ABI | Ensure Xcode is installed and up to date. Check `xcode-select -p`. [Details below.](#swiftbind103-swift-frontend-failed) |
+| `SWIFTBIND109` | ObjC header parse failed | The ObjC surface of the framework couldn't be parsed by clang. The message names the specific cause: a header the umbrella imports isn't present, a module it imports can't be resolved, the header doesn't compile for the target platform (an identifier that only exists on another platform), or a generic clang error. Verify the xcframework ships every header its umbrella header imports, and that you're generating for a platform the framework actually supports. |
+| `SWIFTBIND119` | Compile-import graph not provably closed | A module the input imports could not be located, so the generator can't prove it has everything needed to parse the framework. It fails **before** parsing rather than producing a silently narrowed binding. The diagnostics above it name the missing module, its importer, and the search roots — supply that framework via `<SwiftFrameworkDependency>` (SDK) or `--framework-dependency` (CLI). |
+| `SWIFTBIND120` | Ingestion withdrawal closure unprovable | A type was quarantined during ingestion and the generator could not prove it had withdrawn everything that reaches it. Failing closed here is deliberate: an incomplete withdrawal would leave dangling references in the emitted C#. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the xcframework. |
+| `SWIFTBIND121` | Parse ledger unbalanced | A declaration was lost during parsing with no recorded disposition — it is neither bound nor accounted for as skipped. Always a generator defect; [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues). |
+
+Three more codes in this range are fail-closed integrity gates that can only fire on a generator defect — each fails the module rather than shipping a binding that would break at the call boundary. If you hit one, [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the xcframework: `SWIFTBIND108` (a generated P/Invoke references a wrapper symbol the wrapper doesn't define), `SWIFTBIND110` (the emitter threw while lowering a declaration and still faulted after re-emitting without it), and `SWIFTBIND122` (an emitted source file references a protocol proxy that was never generated).
 
 ### SWIFTBIND101: Static xcframework detected
 
@@ -148,6 +176,10 @@ ABI JSON extraction failed. This usually means the `.swiftinterface` file is mal
 
 The generator produces a Swift wrapper library (compiled automatically in `--xcframework` mode). Wrapper compilation can fail for two reasons that are **not** generator bugs.
 
+**Where to read the error.** You do not need to raise verbosity: when the wrapper compile fails, the generator echoes a filtered preview of the `swiftc` output (compiler `error:` lines plus undefined-symbol and linker lines) at normal verbosity, so the real failure surfaces even when hundreds of warnings precede it. The preview is capped, so for the complete `swiftc` stderr read the side-file the compile writes next to the wrapper binary it was building — same path with `.swiftc-stderr.txt` appended, one per architecture slice.
+
+**One failing member no longer has to sink the whole wrapper.** In standalone `--xcframework` generation the generator drives the wrapper compile *and* the emitted-C# compile to a joint fixed point: it attributes each compile failure to the individual members responsible, withdraws just those, and re-emits until both sides compile clean. So a library with a handful of un-wrappable members can still yield a binding minus those members, reported as skips, rather than no wrapper at all. Withdrawals are logged (`SWIFTBIND112`) and land in `binding-report.json`. The MSBuild SDK compiles the wrapper in a separate pass, so this loop does not run there — an SDK build reports the wrapper outcome through `SWIFTBIND051` / `SWIFTBIND056` instead.
+
 ### "No such module" in Swift wrapper
 
 The library imports another Swift framework that isn't available during wrapper compilation.
@@ -192,9 +224,26 @@ Some libraries have public APIs that use `@usableFromInline internal` types. The
 
 **Fix:** The affected members will still appear in the C# bindings but won't have wrapper-based features (async, ArraySlice normalization). The core bindings remain usable. File an issue if this blocks a critical API.
 
+### Verify-recover diagnostics
+
+These come from the joint wrapper + C# fixed-point loop described above, so they appear only in standalone `--xcframework` generation — not in an MSBuild SDK build.
+
+| Code | Level | Meaning | What to do |
+|------|-------|---------|------------|
+| `SWIFTBIND111` | Error | The loop could not reach a clean compile | Generation fails rather than shipping an unproven binding. `Diagnostics[]` and `AttributedUnits[]` in `binding-failure-report.json` name the blocker — most often an unresolved dependency framework. |
+| `SWIFTBIND112` | Warning | *N* leaf/accessor members were withdrawn over *N* rounds to reach a clean compile | Expected on libraries containing unsupported shapes. Look the members up in `binding-report.json` to see exactly what you lost. |
+| `SWIFTBIND113` | Error | The generated C# does not compile | Generation fails rather than shipping a binding whose consumer build breaks; the message lists the first 20 compiler errors. Usually a missing managed reference for a dependency (see `SWIFTBIND081`) or a .NET type that doesn't exist (see [Build Errors in Generated Code](#build-errors-in-generated-code)). `--no-verify-csharp` skips the gate when you compile the binding downstream anyway. |
+| `SWIFTBIND116` | Error | The module settled with no wrapper surface and nothing usable to call | An empty shell isn't published. The failure report's reason says which — typically every member reached an unsupported type. |
+| `SWIFTBIND117` | Warning | Some of those withdrawals were isolated by bisection rather than attributed to a symbol | Lower-confidence attribution; the report caps these at Medium confidence. Worth reviewing if a member you expected is missing. |
+| `SWIFTBIND118` | Info | The C# verification cache was hit and the prior verdict reused instead of re-running the build | Informational only. |
+
+Two further codes are generator-internal: `SWIFTBIND114` (C# verification was inconclusive — it passes through to the final publication gate if nothing had been withdrawn, and otherwise fails the module closed rather than ship a reduced binding on an unproven compile) and `SWIFTBIND115` (the loop settled the wrapper yet a stripped symbol remained). If you hit either, [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the xcframework.
+
 ### Using `SwiftWrapperRequired=false` to *triage*, not to ship
 
-When wrapper compilation fails, the build stops with `SWIFTBIND051` (wrapper required but failed). Setting `<SwiftWrapperRequired>false</SwiftWrapperRequired>` downgrades that hard error to a warning so the build completes with the C# bindings and **no wrapper library**. Treat this strictly as an **exploration / triage aid** — a way to get a running app so you can see *which* members actually depend on the wrapper — and **never as a shipping configuration**. A binding shipped with `false` silently omits its wrapper-carried surface from every consumer.
+When no usable wrapper is produced, the build stops with `SWIFTBIND051`. Setting `<SwiftWrapperRequired>false</SwiftWrapperRequired>` downgrades that hard error to a warning so the build completes with the C# bindings and **no wrapper library**. Treat this strictly as an **exploration / triage aid** — a way to get a running app so you can see *which* members actually depend on the wrapper — and **never as a shipping configuration**. A binding shipped with `false` silently omits its wrapper-carried surface from every consumer.
+
+It does not downgrade everything. `SWIFTBIND056` — an architecture you explicitly requested through `<SwiftTargetArchitectures>` failed to build — stays an error regardless, because a wrapper narrower than the one you asked for would fail at the consumer's RID.
 
 What actually happens with the flag on:
 
@@ -203,7 +252,7 @@ What actually happens with the flag on:
 
 So the flag turns a whole-build failure into a precise runtime signal: build with it on, run the app, and each `DllNotFoundException` names a member that genuinely needs the wrapper. Use that map to decide what to fix.
 
-**The real fix is to make the wrapper compile** — resolve the "No such module" dependency or the `@usableFromInline internal` type reference above (and read the `SWIFTBIND050` build output). Once the wrapper compiles, set `SwiftWrapperRequired` back to `true` (the default) before packing or committing, so a future wrapper regression fails the build instead of silently dropping API.
+**The real fix is to make the wrapper compile** — resolve the "No such module" dependency or the `@usableFromInline internal` type reference above, reading the `swiftc` error preview in the build output (and the `.swiftc-stderr.txt` side-file for the untruncated version). If the log instead shows `SWIFTBIND057`, the wrapper compiled and the generated C# couldn't be reconciled against the symbols that survived it; that's a generator defect, so file an issue rather than chasing your Swift sources. Once the wrapper compiles, set `SwiftWrapperRequired` back to `true` (the default) before packing or committing, so a future wrapper regression fails the build instead of silently dropping API.
 
 ---
 
@@ -244,6 +293,8 @@ error CS0246: The type or namespace name 'SomeType' could not be found
 A type from a dependent Swift framework wasn't resolved. The binding report (`binding-report.json`) will show these as `AnyTypeFallback` skip reasons.
 
 **Fix:** Ensure all dependent frameworks are provided via `--framework-dependency` (CLI) or `<SwiftFrameworkDependency>` (SDK). See [Framework Dependencies](Getting-Started#framework-dependencies) in Getting Started.
+
+If the type *is* bound — by a sibling binding you already declared as a `<SwiftFrameworkDependency>` — the problem is the **managed** side, not the native one: that item resolves the dependency's xcframework for generation but doesn't put its C# assembly on this compile. Add the matching `<PackageReference>` or `<ProjectReference>`. The SDK now catches this up front as `SWIFTBIND081`.
 
 ### Missing type references (Apple framework types)
 
@@ -299,9 +350,13 @@ The generator handles this automatically by routing methods through native thunk
 
 Across validated libraries, the great majority of P/Invokes route through `CallConvCdecl`.
 
-Two additional runtime-level workarounds in `libSwiftBindingsRuntime.dylib` handle critical paths:
-- **SwiftString operations** — `ToString()`, `Length`, and constructor routed through `@_cdecl` wrappers
-- **Existential metadata** — `swift_getExistentialTypeMetadata` routed through `@_cdecl` wrapper
+The shared native runtime gets the same treatment for the hot paths bindings depend on. `SwiftBindings.Runtime` ships its native code as `SwiftBindingsRuntime.xcframework` (embedded as `Frameworks/SwiftBindingsRuntime.framework` — [see below](#dllnotfoundexception-unable-to-load-shared-library-swiftbindingsruntime)), and the entry points the managed runtime calls into it go through `@_cdecl` rather than `CallConvSwift`:
+
+- **Swift `String`** — create, count, UTF-8 conversion, destroy, and metadata
+- **ARC and value witnesses** — retain/release (including bulk) and value-witness destroy
+- **Existential metadata** — `swift_getExistentialTypeMetadata` reached through a `@_cdecl` wrapper
+- **Common Apple value types** — metadata for `CGPoint`, `CGRect`, `CGSize`, `UUID`, `Date`, `Decimal`, `Measurement`, and the SIMD types
+- **Closure contexts and concurrency startup**
 
 **This issue does not affect NativeAOT** (device builds). NativeAOT fully supports `CallConvSwift`. See [NativeAOT Deployment](NativeAOT-Deployment).
 
@@ -316,6 +371,17 @@ The runtime helpers require the `SwiftBindingsRuntime` native library in the app
 .NET's `CallConvSwift` requires all P/Invoke parameters to be blittable. This affects `SwiftOptional<T>`, `SafeHandle`, and managed strings.
 
 **Fix:** The generator handles this automatically via wrapper functions. If you see this at runtime, it's likely an edge case — file an issue.
+
+### `SwiftBindingUnavailableException` on a member that exists
+
+```
+Swift.Runtime.SwiftBindingUnavailableException: The Swift binding for 'MyType.DoWork' is unavailable
+and cannot be called: its Swift wrapper symbol '…' was stripped during wrapper compilation.
+```
+
+The member was emitted so its containing type still compiles and satisfies the interface it declares, but it has no native implementation behind it. Removing it would have broken the conformance (`CS0535`), so it is kept as an honest throwing stub instead of a member that silently returns a wrong value. The exception carries the `Member` and `Reason`.
+
+**Fix:** `binding-report.json` lists every degraded member. Reach the functionality another way — a different overload, or a Swift wrapper that exposes it through a supported shape — and file an issue if it blocks a critical API.
 
 ### `ObjectDisposedException` on Swift object access
 
@@ -356,11 +422,16 @@ A binding-based app could be rejected at submission with `ITMS-90426` (also seen
 
 ```
 obj/Debug/<tfm>/swift-binding/
-├── MyLibrary.cs                         # C# bindings (P/Invoke declarations, type wrappers)
-├── MyLibrary.swift                      # Swift wrapper (async support, protocol dispatch)
+├── MyLibrary.cs                         # Module prelude (module initializer, shared helpers)
+├── MyLibrary.Types.Foo.cs               # One file per top-level bound type
+├── MyLibrary.Types.Bar.cs
+├── MyLibrary.api-surface.md             # Human-readable index of the emitted API
+├── MyLibrary.Wrapper.swift              # Swift wrapper source (async support, protocol dispatch)
 ├── MyLibrarySwiftBindings.xcframework/  # Compiled Swift wrapper
+├── MyLibrary.SwiftUIBridge.swift        # SwiftUI bridge source (if views detected)
 ├── MyLibraryBridge.xcframework/         # Compiled SwiftUI bridge (if views detected)
 ├── binding-report.json                  # What was bound and what was skipped
+├── binding-failure-report.json          # Present only after a FAILED generation
 ├── binding-metadata.props               # Extracted framework metadata
 ├── MyLibrary.Swift.<Platform>.targets   # Consumer NuGet targets
 └── MyLibraryDatabase.xml                # Module database for cross-module resolution
@@ -372,13 +443,15 @@ Where `<tfm>` is your target framework (e.g., `net10.0-ios`, `net10.0-macos`) an
 
 ### Reading the generated code
 
-The `.cs` file is the place to look when something goes wrong at runtime. Each bound method has:
+The emitted C# is split one file per top-level type (`MyLibrary.Types.<TypeName>.cs`), so the file you want is named after the type you're debugging; `MyLibrary.cs` holds only the module-level prelude. For a quick overview of what actually got bound, read **`MyLibrary.api-surface.md`** — it lists the emitted methods and free functions per type without you having to skim the sources.
+
+Each bound method has:
 
 - A `[LibraryImport]` P/Invoke declaration with the mangled Swift symbol name
 - A public C# method that marshals arguments, calls the P/Invoke, and marshals the return value
 - `[Obsolete("SBxxxx")]` attributes flagging known risks (see [Binding Diagnostic IDs](#binding-diagnostic-ids))
 
-When you hit a runtime error, find the method in the generated `.cs` and look at the P/Invoke signature — this tells you exactly what's being passed to Swift and how.
+When you hit a runtime error, find the method in its type's generated `.cs` and look at the P/Invoke signature — this tells you exactly what's being passed to Swift and how.
 
 If you have the binding project source, the generated files are in `obj/Debug/net10.0-ios/swift-binding/`. If you only have the NuGet package, you can extract it (`.nupkg` is a zip) and decompile the DLL with [ILSpy](https://github.com/icsharpcode/ILSpy) or JetBrains dotPeek.
 
@@ -389,58 +462,97 @@ If you have the binding project source, the generated files are in `obj/Debug/ne
 The `binding-report.json` is the most useful diagnostic tool. When a binding doesn't cover an API you need:
 
 1. Open `binding-report.json`
-2. Search for the type or member name
-3. Check the `skipReason` field
+2. Search for the type or member name under `SkippedItems`
+3. Read its `Reason`, `Details`, and `RecommendedWorkaround` fields
 
-Common skip reasons (from the live `SkipReason` enum) and what they mean:
+Keys are PascalCase. Three other parts of the file are worth knowing:
 
-| Skip Reason | What It Means | Typical Action |
-|-------------|---------------|----------------|
-| `UnsupportedSignature` | A parameter or return type the generator does not yet know how to marshal | Manual Swift wrapper or file an issue |
-| `AnyTypeFallback` | A type resolved to `Swift.AnyType` because its module was not in the TypeDatabase | Add the missing dependency via `<SwiftFrameworkDependency>` or `--framework-dependency` |
-| `ModuleInternal` / `Pattern2InternalTypeReach` | `@usableFromInline internal` or `@inlinable internal` member that is not part of the public ABI | By design — these are not exported from the dylib |
-| `UnsupportedExistential` | `any Protocol` used as a parameter or return in a context the generator can't yet handle | Often needs a manual wrapper or concrete-type overload |
-| `UnsupportedClosure` | Closure shape (param count, escaping, throwing, async, generic args, etc.) not supported | Reduce to ≤4 primitive/String/class/enum args if possible |
-| `NonBlittableCallConvSwift` | Method fell back to direct `CallConvSwift` P/Invoke with a non-blittable type (SafeHandle, string, etc.) | Will be `[Obsolete]` with `SB0001` in the generated C# — works on device/NativeAOT, may crash on Mono simulator |
-| `EveryProtocolConformanceSkipped` | Protocol that only has `EveryProtocol` conformances (stdlib protocols, etc.) | Usually harmless — the protocol surface isn't usefully callable |
-| `SwiftUIView` | Type conforms to `SwiftUI.View` (or `SwiftUICore.View`) — collected for bridge instead of normal binding | Look in the generated `*.SwiftUIBridge.swift` / `*.SwiftUIBridge.cs` |
-| `SwiftUIConstraint` | Generic constraint involving `View` (or other SwiftUI protocol) on a non-View type | By design — these are skipped |
-| `GenericProtocolConstraint` / `UnsatisfiedGenericConstraint` | Protocol or generic constraint the emitter cannot yet satisfy | Manual wrapper often required |
-| `UnsupportedAsyncStream` | `AsyncSequence` / `AsyncStream` in an unsupported position | Currently only top-level `IAsyncEnumerable<T>` properties/returns are lowered |
-| `DuplicateSignature` | After C# projection two members would have the same signature | Automatic dedup usually handles it; file issue if you see a real collision |
-| `MissingWrapperSymbol` | The `@_cdecl` wrapper the generator expected was never emitted (or was stripped) | Check wrapper compilation logs; often a symptom of an earlier error |
-| `ActorIsolatedConstructor` | `init` on an actor (or `@MainActor` isolated) that the generator could not turn into an async factory | Rare; usually falls back or is skipped |
-| `StaticProtocolMember` | Static requirement on a protocol (witness tables don't support these the same way) | Usually requires a manual extension or wrapper |
-| `SynthesizedCodable` | Compiler-synthesized `Codable` / `encode` / `init(from:)` members | By design — these are implementation details, not public API surface |
-| `AncestorSkipped` | Member lives on a base type that was itself skipped | Fix the base type first |
-| `ExtensionDefault` | Default implementation from a protocol extension that the generator chose not to re-emit | Usually fine — the concrete type already has the member via the protocol |
+- **`SkipTriage`** rolls every skip up by disposition and by reason. `PublicSurfaceLost` counts the skips that actually cost you callable API (it excludes members that were never public and members recovered another way). `ReviewCount` counts the skips that shouldn't have happened at all — a non-zero `ReviewCount` is worth [reporting](https://github.com/justinwojo/swift-dotnet-bindings/issues). `DegradedConsumeCount` counts positions where a C#-authored conformer silently won't be called back from Swift, which has no compile-time signal — check it even when `ReviewCount` is zero.
+- **`RecoveredBy`** on a skipped item names closed generic projections that expose the member anyway. A skip row carrying `RecoveredBy` is **not** a loss — the surface is callable through the projections listed.
+- **`ObjectDegradations`** and `UnsupportedCommentDropDetails` record members that were emitted in a narrowed form rather than dropped.
 
-When you see a skip reason that isn't in this table, open `binding-report.json` — the `details` field often contains the exact type or signature that caused the problem.
+Common skip reasons and what they mean:
+
+The **Disposition** column is the tier the reason rolls up under in `SkipTriage` — `ExpectedNonPublic` (never was public API, nothing lost), `ExpectedStructural` (a structural consequence, not a defect), `KnownLimitation` (a real gap in the generator), `Recovered` (callable through another projection), or `Review` (shouldn't happen — worth reporting).
+
+| Skip Reason | Disposition | What It Means | Typical Action |
+|-------------|-------------|---------------|----------------|
+| `UnsupportedSignature` | KnownLimitation | A parameter or return type the generator does not yet know how to marshal | Swift wrapper with a simplified signature |
+| `UnsupportedType` | KnownLimitation | The type itself isn't bindable | Ensure the type is exported in the module's public ABI |
+| `AnyTypeFallback` | KnownLimitation | A type resolved to `Swift.AnyType` because its module wasn't loaded | Add the missing dependency via `<SwiftFrameworkDependency>` or `--framework-dependency` |
+| `NetUnavailableType` | KnownLimitation | An auto-bridged Swift type that the .NET Foundation assembly doesn't declare yet (e.g. `Predicate`) | Swift wrapper that exposes the data through a supported type |
+| `AbsentFrameworkType` | KnownLimitation | A framework type no .NET binding visible to the generator declares — emitting it would produce a dangling `CS0234` reference | Bind the framework that declares the type. If a binding package you already reference *does* declare it, that's a false absence worth reporting |
+| `UnsupportedExistential` | KnownLimitation | `any Protocol` in a parameter or return position the generator can't yet handle | Swift wrapper taking concrete types, or a concrete-type overload |
+| `UnsupportedClosure` | KnownLimitation | Closure shape (param count, escaping, throwing, async, generic args) not supported | Reduce to ≤4 primitive/String/class/enum args if possible |
+| `GenericTypeCallback` | KnownLimitation | A closure or async member on a generic type | Swift wrapper that avoids closures/async in generic members |
+| `NonBlittableCallConvSwift` | KnownLimitation | Method fell back to direct `CallConvSwift` with a non-blittable type | Emitted with `[Obsolete]` `SB0001` — works on device/NativeAOT, may crash on the Mono simulator |
+| `SwiftUIConstraint` | KnownLimitation | Generic constraint involving `View` (or another SwiftUI protocol) on a non-View type | SwiftUI types are excluded; bridge through a Swift wrapper |
+| `CombineFramework` | KnownLimitation | Combine type in the signature | Swift wrapper converting to async/callback |
+| `GenericProtocolConstraint` / `UnsatisfiedGenericConstraint` | KnownLimitation | Protocol (with associated types) or generic constraint the emitter can't satisfy | Swift wrapper with type erasure, or one that constructs the generic internally |
+| `UnsupportedAsyncStream` | KnownLimitation | `AsyncSequence` / `AsyncStream` in an unsupported position | Only top-level `IAsyncEnumerable<T>` properties/returns are lowered |
+| `AsyncProperty` | KnownLimitation | `async` property | Expose it as an async *method* via a Swift wrapper |
+| `ActorIsolatedAsyncStream` | KnownLimitation | `AsyncStream` property on a custom actor | Access it through an actor method instead |
+| `ActorIsolatedConstructor` | KnownLimitation | `init` on a custom global-actor-isolated type; the synchronous wrapper can't hop to the executor | Expose a `nonisolated` factory, or construct from a Swift wrapper that hops |
+| `DuplicateSignature` | KnownLimitation | After C# projection, two members would share one signature | Rename one member via a Swift extension |
+| `ConstrainedExtensionWrapper` | KnownLimitation | A method on a generic type whose constrained extension can't be exposed as an unconditional wrapper (narrower constraints than the parent, or a name collision with a parent overload) | Move the method onto the parent without the extra constraint, or call it on a concrete instantiation from a Swift wrapper |
+| `GenericEnumCaseConstructor` | KnownLimitation | A generic enum's payload-carrying case constructor | Expose a factory returning the concrete enum |
+| `IndeterminateStructLayout` | KnownLimitation | A frozen struct with a generic value-type stored field whose inline size can't be derived cross-compile | Swift wrapper exposing the data through a concretely-sized type |
+| `IndeterminatePwtShape` | KnownLimitation | A generic conformance the emitter can't lower (unknown protocol, or an associated-type/`Self` protocol with no descriptor symbol) leaves an indeterminate witness-table slot; emitting anyway would call the wrong ABI, so the **type** fails closed | Swift wrapper exposing a concrete instantiation |
+| `CovariantReturnNotRepresentable` | KnownLimitation | A refined protocol narrows a return type to a sibling class the base type can't be safely cast to, so the base-interface member is an explicit-interface stub that throws `NotSupportedException` | Call through the refined interface, where the real implementation lives |
+| `SuppressedProxyMemberDegraded` | KnownLimitation | The member reverse-dispatches through a protocol whose proxy conformance couldn't be synthesized, so a **C#-authored** conformer can't be marshalled in (Swift-vended ones still work) | Consume a Swift-vended conformer, or avoid requiring C#-side conformance to that protocol. Counted separately as `DegradedConsumeCount` |
+| `ObjC*` (nine reasons) | KnownLimitation / ExpectedStructural | Drops on the ObjC surface of a mixed or pure-ObjC binding — unresolvable type, unsupported construct, duplicate signature/selector, variadic function, unavailable API, accessibility conflict, empty category, missing native symbol | Each row's `RecommendedWorkaround` names the specific action |
+| `ModuleInternal` | ExpectedNonPublic | `@usableFromInline internal` / `@inlinable internal` member, not part of the public ABI | By design — not exported from the dylib |
+| `UnderscorePrefixInternal` | ExpectedNonPublic | Underscore-prefixed type treated as internal | Expose the functionality through a public non-underscored type |
+| `ParentModuleInternalNoFallback` | ExpectedNonPublic | Public async/closure-bearing member or frozen-struct operator on an internal parent type, with no safe direct fallback | Move the member onto a public type |
+| `Pattern2InternalTypeReach` | ExpectedStructural | The member's signature reaches an `@usableFromInline internal` type | Refactor the Swift API to use public types |
+| `SwiftUIView` | ExpectedStructural | Type conforms to `View` — collected for the SwiftUI bridge instead of a normal binding | Look in the generated `*.SwiftUIBridge.swift` / `*.SwiftUIBridge.cs` |
+| `StaticProtocolMember` | ExpectedStructural | Static protocol requirement — witness tables can't dispatch these | Swift wrapper or extension |
+| `SynthesizedCodable` | ExpectedStructural | Compiler-synthesized `Codable` / `encode` / `init(from:)` members | By design — implementation details, not public surface |
+| `ExtensionDefault` | ExpectedStructural | Default implementation from a protocol extension the generator chose not to re-emit | Fine — the concrete type already has the member via the protocol |
+| `AncestorSkipped` | ExpectedStructural | The member's nesting parent was skipped | Fix the parent type first |
+| `ParentTypeSuppressed` | ExpectedStructural / ExpectedNonPublic | The declaring type was suppressed as a whole, so the member was never reached by a member gate | Act on the declaring **type's** own skip row; this row exists so the member is accounted for |
+| `OwnedByAppleSupplement` | ExpectedStructural | The type belongs to the Apple framework supplement, not this binding | Reference `SwiftBindings.Apple`; nothing was lost |
+| `MissingWrapperSymbol` | **Review** | A P/Invoke was planned against a `@_cdecl` wrapper symbol that isn't in the compiled wrapper, so it was suppressed to avoid an `EntryPointNotFoundException`. Narrower than it used to be — two shapes that formerly landed here now report `ConstrainedExtensionWrapper` and `GenericEnumCaseConstructor` at planning time instead | Read `Details` for which cause fired: a symbol stripped during wrapper compilation, or a late contract-gate rollback. The latter is worth reporting |
+| `MissingHandler` | **Review** | No handler exists for this declaration kind | [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) |
+| `EveryProtocolConformanceSkipped` | **Review** / ExpectedStructural | A protocol whose reverse-dispatch conformance wasn't emitted. `Details` carries the cause, which decides the tier — an unattributed drop lands in Review | Usually harmless for stdlib protocols; a Review row is worth reporting |
+| `EmitterFault` | **Review** | The emitter threw while lowering this declaration. It was contained, denied, and the module re-emitted without it — so the rest of the surface still shipped | Always a generator defect. [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues); `Details` carries the exception fingerprint |
+| `Unknown` | **Review** | Unclassified | [File an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) |
+
+Two reasons are **retired** — they exist so older reports still deserialize, but the generator no longer emits them: `UnsupportedThrowingAsyncStream` (`AsyncThrowingStream` is bound now — it rethrows through `await foreach`) and `SuppressedProxyMethodBody` (proxy suppression is decided during emission instead).
+
+When you see a skip reason that isn't in this table, read the item's `Details` and `RecommendedWorkaround` fields — the generator writes a recommendation alongside each reason it emits.
 
 ### Quick Diagnostic Checklist (when things go wrong)
 
-1. **Look at the generator exit code and logs first**
-   - Non-zero exit from the generator → hard failure (missing dependency, parse crash, etc.).
-   - `SWIFTBIND050` / `SWIFTBIND051` in the MSBuild log → wrapper compilation failed (most common real-world problem).
+1. **If generation *failed*, read `binding-failure-report.json` first** ([details above](#start-here-a-failed-generation-leaves-a-report))
+   - `Outcome.Kind` and `Outcome.ReasonCode` give you the one terminal reason; `Diagnostics[]` and `AttributedUnits[]` say where.
+   - A non-zero generator exit means a hard failure. The report is written when the run fails, and a later successful run deletes it.
 
-2. **Read the two most important generated files**
-   - `binding-report.json` — exact skip reasons per member.
+2. **Scan the MSBuild log for the code**
+   - `SWIFTBIND051` → no usable Swift wrapper was produced (the most common real-world problem).
+   - `SWIFTBIND056` → an architecture you explicitly requested didn't build; this one is never downgraded.
+   - `SWIFTBIND081` → a `<SwiftFrameworkDependency>` with no matching managed reference.
+   - The `swiftc` error preview is echoed at normal verbosity — you do not need `-v:detailed`. The complete stderr is in a `.swiftc-stderr.txt` side-file next to the wrapper binary.
+
+3. **If generation *succeeded* but an API is missing, read the report**
+   - `binding-report.json` — exact skip reason per member, plus the `SkipTriage` rollup.
+   - `MyLibrary.api-surface.md` — a quick index of what *did* get emitted.
    - `binding-emission-report.json` (if present) or the per-member `// Unsupported: ...` comments in the emitted `.cs`.
 
-3. **Inspect the compiled wrapper dylib** (when a P/Invoke can't find its symbol)
+4. **Inspect the compiled wrapper dylib** (when a P/Invoke can't find its symbol)
    ```bash
    nm -gU  MyLibSwiftBindings.xcframework/ios-arm64/MyLibSwiftBindings.framework/MyLibSwiftBindings | grep -i theFunctionName
    # or
    strings MyLibSwiftBindings.xcframework/.../MyLibSwiftBindings | grep theFunctionName
    ```
 
-4. **For CallConvSwift / SB0001 issues on simulator**
-   - These are expected for a minority of methods. They work on device (NativeAOT) and usually on macOS. The generated C# will have an `[Obsolete]` with `DiagnosticId = "SB0001"`.
+5. **For CallConvSwift / SB0001 issues on simulator**
+   - These are expected for a minority of methods. They work on device (NativeAOT) and usually on macOS. The generated C# will have an `[Obsolete]` with `DiagnosticId = "SB0001"`, and those members are hidden from IntelliSense.
 
-5. **For "my type came out as AnyType"**
-   - The module that defines the type was never loaded into the `TypeDatabase`. Add it via dependency declaration.
+6. **For "my type came out as AnyType"**
+   - The module that defines the type was never loaded into the type database. Add it via dependency declaration.
 
-6. **For SwiftUI bridge not appearing**
+7. **For SwiftUI bridge not appearing**
    - Check `binding-report.json` for `SwiftUIView` vs `SwiftUIConstraint` reasons.
    - Bridge compilation failures appear as `SWIFTBIND052`.
 
@@ -450,15 +562,21 @@ When you see a skip reason that isn't in this table, open `binding-report.json` 
 
 Generated bindings use custom diagnostic IDs (via `[Obsolete]` attributes) to flag specific conditions at compile time:
 
-| ID | Meaning | Action |
-|----|---------|--------|
-| `SB0001` | **Mono compatibility warning** — this method uses the Swift calling convention directly (no @_cdecl wrapper or native thunk available), which may crash on the Mono runtime (iOS Simulator). Fully safe on NativeAOT (device builds). | Suppressed automatically in NativeAOT builds. For Mono/Simulator, avoid calling this method or use NativeAOT deployment. See [NativeAOT Deployment](NativeAOT-Deployment). |
-| `SB0002` | **Missing symbol** — P/Invoke entry point not found in the library. Will throw `EntryPointNotFoundException`. | The Swift symbol wasn't exported. May need `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. |
-| `SB0003` | **Non-dispatchable protocol member** — this member cannot be called on protocol-typed values (e.g., `any MyProtocol` in Swift). Throws `NotSupportedException` at runtime. | Use a concrete type instead. Calling this member on a concrete type that conforms to the protocol works correctly. This is a Swift ABI limitation. |
-| `SB0004` | **Empty protocol interface** — all members were skipped. Interface exists for type identity only. | Check `binding-report.json` for skip reasons. |
-| `SB1001` | **Undisposed ISwiftObject** — a local `ISwiftObject` variable is not disposed via `using` or explicit `Dispose()`. Roslyn analyzer **info-level** diagnostic (not a warning) — the GC finalizer handles cleanup safely on both Mono and NativeAOT. | Optional. Add a `using` declaration when you want deterministic cleanup of scarce resources (file handles, caches). See [Ownership](Ownership). |
+| ID | Level | Meaning | Action |
+|----|-------|---------|--------|
+| `SB0001` | Warning | **Mono compatibility warning** — this method uses the Swift calling convention directly (no `@_cdecl` wrapper or native thunk available), which may crash on the Mono runtime (iOS Simulator). Fully safe on NativeAOT (device builds). These members are also `[EditorBrowsable(Never)]`, so they don't appear in IntelliSense — they stay callable and compilable. | Suppressed automatically in NativeAOT builds. For Mono/Simulator, avoid calling this method or use NativeAOT deployment. See [NativeAOT Deployment](NativeAOT-Deployment). |
+| `SB0002` | Warning | **No usable result** — either the P/Invoke entry point isn't exported by the library (throws `EntryPointNotFoundException`), or the method's return type was emitted with no usable members at all, so the returned value can't be meaningfully consumed. The `[Obsolete]` message says which. | For a missing symbol: the Swift symbol wasn't exported — may need `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. For an unusable return type: check `binding-report.json` for that type's skipped members. |
+| `SB0003` | Warning | **Non-dispatchable protocol member** — this member cannot be called on protocol-typed values (e.g., `any MyProtocol` in Swift). Throws `NotSupportedException` at runtime. | Use a concrete type instead. Calling this member on a concrete type that conforms to the protocol works correctly. This is a Swift ABI limitation. |
+| `SB0004` | Warning | **Empty protocol interface** — all members were skipped. Interface exists for type identity only. | Check `binding-report.json` for skip reasons. |
+| `SB0005` | Warning | **Closure parameter not bridgeable** — the method's closure parameter has a shape that can't be called from C# yet, so the parameter is typed `object?` and the body throws `NotSupportedException`. The member is exposed for visibility only. | Don't call it — it can't work. If the closure is the API you need, wrap it in Swift behind a supported closure shape (≤4 primitive/String/class/enum arguments). |
+| `SB0006` | **Error** | **Protocol proxy unavailable** — the member's reverse-dispatch conformance couldn't be generated, so any read or return could only throw. Emitted as an `[Obsolete(error: true)]`, so calling it does not compile. Where the member has a setter, the setter still works. | Use a Swift-vended conformer rather than a C#-authored one, or expose the functionality through a Swift wrapper that doesn't require C#-side conformance to that protocol. |
+| `SB0008` | Warning | **Consume-degraded proxy member** — this position accepts a protocol existential whose proxy conformance was suppressed, so a C#-authored conformer passed here silently never gets called back from Swift. | Pass a Swift-vended conformer. These are also counted as `DegradedConsumeCount` in `binding-report.json`. |
+| `SB1001` | Info | **Undisposed ISwiftObject** — a local `ISwiftObject` variable is not disposed via `using` or explicit `Dispose()`. Roslyn analyzer **info-level** diagnostic (not a warning) — the GC finalizer handles cleanup safely on both Mono and NativeAOT. | Optional. Add a `using` declaration when you want deterministic cleanup of scarce resources (file handles, caches). See [Ownership](Ownership). |
+| `SB1002` | Warning | **Possible retain cycle** — a Roslyn analyzer flags a callback passed to a Swift-backed object that captures *that same object*. If the callback is stored, the managed delegate roots the object and the object's Swift handle roots the delegate: a cross-heap cycle the runtime can't break. The analyzer can't tell a stored callback from a synchronously-invoked one, so it may flag a call that doesn't actually leak. | Capture a `Swift.Runtime.WeakSwiftReference<T>` and reach the object through its `Target` inside the callback. See [Ownership](Ownership). |
 
-`SB0001`–`SB0004` are emitted as `[Obsolete]` attributes in generated code. `SB1001` is a Roslyn analyzer shipped with the runtime package. All IDs are scoped to Swift binding packages — suppressing them doesn't affect other warnings.
+`SB0001`–`SB0006` and `SB0008` are emitted as `[Obsolete]` attributes in generated code; `SB0007` is reserved. `SB1001` and `SB1002` come from the Roslyn analyzers shipped with the runtime package. All IDs are scoped to Swift binding packages — suppressing them doesn't affect other warnings.
+
+The binding SDK adds `SB0001`–`SB0004` to `NoWarn` for the generated binding project itself (it can't avoid its own warnings), so a **consuming** project still sees all of them. `SB0005`, `SB0006` and `SB0008` are never suppressed — and `SB0006` is a compile error by design, because the alternative is a member that can only throw.
 
 ---
 
@@ -474,11 +592,12 @@ If you have an xcframework that doesn't meet these requirements and you can't re
 
 When filing an issue, include:
 
-1. **Generator logs** — run with `-v 2` for verbose output
-2. **Binding report** — the `binding-report.json` from the output directory
-3. **The xcframework** (if possible) — or at minimum the ABI JSON (`-a` output) and TBD file
+1. **Failure report** — `binding-failure-report.json`, if generation failed. Its `Input.Fingerprint` and `Outcome` are the single most useful thing you can attach.
+2. **Generator logs** — run with `-v 2` for verbose output
+3. **Binding report** — the `binding-report.json` from the output directory
+4. **The xcframework** (if possible) — or at minimum the ABI JSON (`-a` output) and TBD file
 
-The binding report alone often contains enough information to diagnose the root cause.
+Either report alone often contains enough information to diagnose the root cause.
 
 ---
 

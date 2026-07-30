@@ -82,6 +82,8 @@ baseline check becomes the right tool to *prove* that pledge, and the minor wind
 
 ## Related
 
+- [Platform Compatibility](Platform-Compatibility) — the other version axis: TFM band, Apple SDK,
+  and minimum-OS requirements for authors, consumers, and devices.
 - [Upgrading](Upgrading) — step-by-step version-bump instructions.
 - [Publishing](Publishing) — packing and distributing your own bindings.
 - [NativeAOT Deployment](NativeAOT-Deployment) — runtime embedding on device.
