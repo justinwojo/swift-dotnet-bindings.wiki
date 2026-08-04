@@ -224,6 +224,42 @@ See [Ownership](Ownership) for the full set of boundary ownership rules.
 
 ---
 
+## Writing to a Swift struct through a property
+
+A Swift struct is a value type, and a generated property that returns one hands back a **copy**. Writing to a member of that copy therefore updates the copy, and the copy is discarded at the end of the statement — the original is unchanged. This is the same shape as C#'s own "cannot modify the return value of a property" rule, except that the generated struct projects as a class, so the compiler has no reason to object and the write is simply lost.
+
+```csharp
+// The write lands on a temporary copy and is discarded.
+config.Viewport.Width = 100;
+```
+
+The `SB1003` analyzer reports a **warning** on this shape. It fires on plain assignment, compound assignment (`+=`), increment/decrement (`++`, `--`) and indexer targets, and it looks through parentheses, casts and `!` on the receiver.
+
+The supported idiom is to take the copy into a local, write to it, and assign it back:
+
+```csharp
+var viewport = config.Viewport;
+viewport.Width = 100;
+config.Viewport = viewport;   // the write reaches the original
+```
+
+Calling a **mutating** Swift method through a property has the same shape. The method mutates the copy the property returned, so the effect is lost unless the copy is assigned back:
+
+```csharp
+var viewport = config.Viewport;
+viewport.Expand(by: 10);      // mutating func on the copy
+config.Viewport = viewport;
+```
+
+Two boundaries worth knowing:
+
+- The analyzer stays silent when the receiver is a **generated protocol interface**. Those types are implementable from C#, so firing there would flag a consumer's own implementation, where the write is perfectly valid. A lost write through a protocol-typed receiver is therefore not diagnosed — the local-copy idiom above still applies.
+- It also stays silent for local, field, parameter and plain-C# receivers, which are ordinary C# and behave as you would expect.
+
+Nothing leaks when a copy is discarded: the payload is a `SafeHandle`, so the native buffer is reclaimed. What is deferred is *when* — reclamation and any Swift `deinit` side effects happen on the finalizer rather than at the statement, and at process exit the buffer is freed without running `deinit`. A `using` declaration makes that deterministic.
+
+---
+
 ## Non-Goals
 
 These are explicitly out of scope to maintain focus:

@@ -542,7 +542,7 @@ public void TransformWithOptionalRefBox(RefBox? value) { ... }
 
 Two consequences worth knowing:
 
-- **Overload disambiguation never falls back to a number.** The ladder has no numeric rung — it runs out of ideas and refuses instead — and a build gate reads the resolver's own assignment records and fails the build if a numbered overload name ever appears. (Numbers can still reach a name through the separate de-collision layer described below; that layer is not the overload resolver.)
+- **Overload disambiguation never falls back to a number.** The ladder has no numeric rung — it runs out of ideas and refuses instead — and a build gate reads the resolver's own assignment records and fails the build if a numbered overload name ever appears. **This is a statement about overloads, not about every name in a binding.** Numbers still reach a name through the separate de-collision layer described below, which is not the overload resolver and which the gate does not read: scheme 3 there resolves two Swift names differing only by case (`url` / `URL` → `Url` / `Url2`) with a digit on purpose, because a case-only pair carries no semantic difference to derive a token from. If you see a trailing digit, check which layer produced it before reading it as a disambiguated overload.
 - **A name is derived from its whole family**, so adding or removing an overload upstream can move a sibling onto a different rung and change its C# name. Treat an overload set's names as tied to the library version you built against.
 
 ### Collisions with something else in scope
