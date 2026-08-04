@@ -473,6 +473,126 @@ An operator's result may be a value type, a **class**, an enum, or a bridged typ
 
 ---
 
+## How names are chosen
+
+C# names are derived from the Swift (or Objective-C) declaration by a fixed sequence of rules rather than authored by hand. This section is the one place those rules are written down; per-library guides link here instead of restating them.
+
+The starting point is a plain transliteration — Swift's `lowerCamelCase` members become PascalCase, and a type keeps the name it was declared under. Every rule below fires only when that starting point is unusable: two members would land on the same C# identifier, the name collides with something else already in scope, or .NET spells that shape differently from Swift.
+
+### Name shapes at a glance
+
+| Swift shape | C# name | Detail |
+|---|---|---|
+| Member `loadImage` | `LoadImage` | plain PascalCase |
+| `init?` / `init!` | `TryCreate` factory with an `out` parameter | [Failable Initializers](#failable-initializers) |
+| `async` member | `…Async`, plus a trailing `CancellationToken cancellationToken = default` | [Async Methods](#async-methods) |
+| `protocol Foo` | interface `IFoo` | [Protocols](#protocols) |
+| Enum with associated values | class, one static factory per case, `Is…` / `…Value` accessors | [Enums with associated values](#enums-with-associated-values) |
+| Non-frozen struct | class over a Swift-owned buffer | *Non-frozen structs → C# classes*, above |
+| Extension members on an enum | `{Enum}Extensions` static class | [Simple enums](#simple-enums) |
+
+### Async members
+
+The `Async` suffix is appended after the collision rules below have run, so it never hides a collision. One rename runs after it rather than before: a member whose name would collide with a type parameter of its declaring type is resolved on the *final* name, suffix included — so on a `Box<T>`, an async `t()` is already unique as `TAsync` and is left alone, while a type parameter literally spelled `TAsync` still forces the rename.
+
+- A zero-argument, noun-shaped async member reads as a getter and takes the `Get` prefix — `func data() async -> T` binds as `GetDataAsync()`. The same member with a parameter keeps the bare name (`WeatherAsync(…)`).
+- A `mutating` async member is not treated as a getter, so an iterator's `next()` stays `NextAsync`.
+- A leading Swift `async` prefix is dropped rather than doubled: `asyncGetString()` binds as `GetStringAsync()`.
+- The trailing `CancellationToken` is part of the member's identity, so a Swift type declaring both `func foo() async` and `func fooAsync()` keeps both — one as `Task<T> FooAsync(…, CancellationToken)`, the other as the synchronous `FooAsync(…)`.
+
+### Overloads: when two members would take the same C# name
+
+Swift distinguishes overloads by argument label; C# does not. When a family of members would collapse onto one C# name, four rungs are tried in order, and the first that separates the whole family wins.
+
+**1 — Bare-name ownership.** If exactly one member of the family is label-less and reaches the contested spelling naturally, it keeps the bare name and its siblings move on to the next rung. If none or several qualify, nobody owns it.
+
+**2 — Argument labels**, appended Objective-C-selector style:
+
+```swift
+// Swift
+public func render(alpha: Int32)
+public func render(beta: Int32)
+public func render(gamma: Int32)
+```
+
+```csharp
+// Generated C#
+public void RenderAlpha(int alpha) { ... }
+public void RenderBeta(int beta) { ... }
+public void RenderGamma(int gamma) { ... }
+```
+
+The same rung names delegate-style protocol requirements, where the receiver is the unlabelled first parameter — `conversationManager(_:didActivate:)` and `conversationManager(_:didDeactivate:)` become `ConversationManagerDidActivate` and `ConversationManagerDidDeactivate`.
+
+**3 — Swift parameter types**, when the labels do not discriminate. The token is built from the *Swift* type, not the projected C# one:
+
+```swift
+// Swift
+public func transform(_ value: RefBox)
+public func transform(_ value: RefBox?)
+```
+
+```csharp
+// Generated C#
+public void TransformWithRefBox(RefBox value) { ... }
+public void TransformWithOptionalRefBox(RefBox? value) { ... }
+```
+
+**4 — Refusal.** When the parameter lists are genuinely identical — members differing only by return type, or true duplicates — there is no faithful name to assign. The later member is dropped rather than numbered, and the binding report records both Swift signatures under `DuplicateSignature` so you can see what was lost.
+
+Two consequences worth knowing:
+
+- **Overload disambiguation never falls back to a number.** The ladder has no numeric rung — it runs out of ideas and refuses instead — and a build gate reads the resolver's own assignment records and fails the build if a numbered overload name ever appears. (Numbers can still reach a name through the separate de-collision layer described below; that layer is not the overload resolver.)
+- **A name is derived from its whole family**, so adding or removing an overload upstream can move a sibling onto a different rung and change its C# name. Treat an overload set's names as tied to the library version you built against.
+
+### Collisions with something else in scope
+
+A name can also collide with a nested type, a sibling property, its own enclosing type, a type parameter of its declaring type, or a member inherited from the BCL. The token tells you which side of the collision moved:
+
+- **Type-side tokens** — `Kind`, `Info`. Seeing one means the *type* was renamed and the member kept its natural name.
+- **Member-side tokens** — `Value`, `Method`, `With`, `Get`, `Swift`. Seeing one means the *member* was renamed and the type kept its natural name.
+
+The two sets are deliberately disjoint. Six schemes cover the type-vs-member shapes, applied in this order because renaming a type changes what every later rule sees:
+
+| # | Shape | What moves | Example |
+|---|---|---|---|
+| 1 | A nested type collides with a sibling property of that type | the **type**, with a kind-aware suffix — `Kind` for an enum, `Info` for a struct or class | `Transaction.Offer` (struct) → `OfferInfo`; `Transaction.OfferType` (enum) → `OfferTypeKind` |
+| 2 | A type's name differs from a sibling *namespace* only by case | the **type**, same kind-aware suffix; the namespace keeps its spelling | `SCANKit` beside namespace `ScanKit` → `SCANKitInfo` |
+| 3 | Two sibling members' Swift names differ only by case | the **later member**, numerically | `url` / `URL` → `Url` / `Url2` |
+| 4 | A property's name equals its enclosing type's name | the **property**, `Value` suffix | `Config.config` → `ConfigValue` |
+| 5 | A method reads as a getter, or equals its enclosing type's name | the **method**, `Get` prefix | `Checksum.checksum()` → `GetChecksum()` |
+| 6 | A method's name equals a sibling property's name | the **method**, `Method` suffix — or a `With` prefix when the method returns `Self`, so a fluent builder stays fluent | `count()` beside `Count` → `CountMethod()`; `equalToSuperview()` beside `EqualToSuperview` → `WithEqualToSuperview()` |
+
+Scheme 5 runs before scheme 6 on purpose: an async getter colliding with a property reads `GetStatusAsync`, not `StatusMethodAsync`.
+
+Scheme 3 is the only one whose *first* answer is a number. Two Swift spellings that differ only by case carry no semantic difference to draw a token from, so declaration order decides: the first keeps the natural identifier and later siblings escalate. Two other schemes can end in a digit, but only after their semantic answer is itself taken: the type-side renames (1 and 2) and the property `Value` rename (4) escalate to the next free `OfferInfo2` / `ConfigValue2` rather than leave the collision unresolved. The method-side renames (5 and 6) have no numeric escalation — they produce one name and stop. When the pair is declared on a *protocol*, the protocol resolves first and conforming types adopt the names the protocol was emitted under — so an interface reference and a concrete reference agree even where the conformer declares its properties in the opposite order.
+
+Two further member-side renames sit outside that table, in the name shaper rather than the de-collision pass, and both can apply on top of a name the table already produced:
+
+- **`Swift` suffix** — the member collides with something the generated C# class inherits rather than with a sibling. A generated class inherits `Dispose()`, so a Swift `dispose()` binds as `DisposeSwift()`.
+- **Type-parameter collision** — the member's name equals a type parameter of its declaring type, which C# forbids. It takes the same `Method`/`With` shapes as scheme 6, and is resolved on the final name, after any `Async` suffix.
+
+Renames that a downstream binding needs are carried in the module database rather than recomputed by the consumer: class instance methods persist their full emitted identity, name and parameter types together, and renamed properties carry their own ledger entry. That is what keeps a cross-module reference agreeing with the name the producing module actually emitted.
+
+### Objective-C bindings
+
+Bindings generated from an Objective-C umbrella header follow the conventions an Apple-platform developer reads, rather than transcribing the C symbol:
+
+- **Enum case prefixes are stripped**, all-or-nothing across the case set. The enum's own type name is tried first (`MLNSourceKindTiler` → `Tiler`); failing that, the module's acronym tag — inferred from the module's own extern constants, not guessed from a common prefix — is stripped at a token boundary (`MLNMapTiler` → `MapTiler`). If any case does not carry the prefix, the whole set keeps its original spelling.
+- **Delegate method names keep the semantics the first selector part carries.** The receiver token is peeled off and the rest is kept, so `mapViewDidFailLoadingMap:withError:` on `MLNMapViewDelegate` binds as `DidFailLoadingMapWithError` rather than as its last keyword. Where the first part *is* only the receiver, it drops entirely — `mapView:didSelectAnnotation:` binds as `DidSelectAnnotation`.
+- **Types adopt the name Swift imports them under**, where the framework's own Swift half references them — `FBSDKAccessToken` binds as `AccessToken`, with the original name preserved for Objective-C runtime registration. Coverage here is partial by construction: the mapping is read out of the Swift ABI, which can only name a type its own members reference. A public Objective-C type that no Swift member mentions keeps its raw name, and a pure-Objective-C binding has no mapping to read at all. That has a consequence worth planning for — when an upstream release adds the *first* Swift reference to a previously unreferenced type, that type's C# name changes from the raw spelling to the Swift-import one. A rename that would collide is declined rather than disambiguated — never numbered. If the imported name is already taken by a declaration in the module, the rename simply does not happen and that type keeps its raw name. If two raw names import to the *same* Swift name, the raw names are sorted so the outcome follows the source rather than dictionary order: the first takes the imported name and the second keeps its raw one.
+
+To find a member by its selector, search the generated `ApiDefinition.cs` for `[Export("selector")]` — the export always carries the original selector.
+
+### Surprising, but correct
+
+- **Argument order follows the Objective-C selector, not intuition.** A validator declared `validationStateForExpirationYear:inMonth:` binds as `ValidationState(string year, string month)` — year first. Both parameters are strings, so a swapped call compiles and validates the wrong value. When a bound method's argument order reads oddly, check the `[Export]` selector before assuming a marshalling bug.
+- **A flattened Apple platform type is not a rename.** `UIKit.UIView.ContentMode` surfaces as `UIViewContentMode` because that is the spelling Apple's own .NET bindings use. Nothing collided; the name is mapped through, not de-collided.
+- **A `Get` prefix on a zero-argument method is a naming rule, not a hint about cost.** It marks a noun-shaped method that would otherwise read as a property.
+- **A trailing digit is usually the library's, not ours.** Most digits in a bound name were transcribed from the Swift or Objective-C declaration. The generator does add one, but only where it has run out of meaning to use: the case-only rule above, the escalation on a type-side or property rename whose semantic name is itself already claimed, and — in an Objective-C binding — a final tie-break when two methods still clash after the name has been expanded to the full selector. It is never how a Swift *overload* gets its name.
+
+---
+
 ## Next Steps
 
 - **[Supported Features](Supported-Features)** — Full feature reference
