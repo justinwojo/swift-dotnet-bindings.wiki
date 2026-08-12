@@ -61,13 +61,14 @@ a set against a single Runtime minor.
 ### A load-time supported-window check, too
 
 The bounded-minor range is enforced by NuGet at **restore** time. As defense in depth, the Runtime
-also performs a **load-time** check: each generated binding records the Runtime version it was built
-against, and at module initialization the Runtime verifies that version falls inside its own
-supported window. A binding generated outside that window is rejected early with a clear error
-instead of dispatching against a module-init contract it doesn't match. In normal use you never see
-this — the bounded `PackageReference` range keeps the pair in sync — but if an out-of-window mismatched
-binding ever reaches the loader (e.g. a hand-edited reference), it fails fast and legibly rather than crashing
-deep in a native call.
+also performs a **load-time** check. Each generated binding records an integer **epoch**
+(`major × 1000 + minor` — 0.19.0 is `19`) and at module initialization the Runtime verifies that
+epoch falls in `[MinimumSupportedGeneratedVersion, Version]`. The floor is **16** (the 0.16
+dispatch contract) and was not raised for 0.19.0 — source-breaking C# renames are not a
+module-init break. A `0.0.0-dev` (in-tree) build is epoch 0 and always passes. In normal use you
+never see this gate — the bounded `PackageReference` range keeps the pair in sync — but if an
+out-of-window binding ever reaches the loader (NativeAOT slice selection, a ProjectReference
+diamond, a hand-edited reference), it fails fast rather than crashing deep in a native call.
 
 ## Pre-1.0 stance
 

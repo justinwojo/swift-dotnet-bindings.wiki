@@ -65,24 +65,26 @@ For a sibling binding project, `ProjectReference` alone is sufficient. You do **
 Use `SwiftFrameworkDependency` for dependencies that have no sibling binding csproj to reference — internal frameworks (ObjC-only or binary-only helpers without public Swift API), and external pre-built xcframeworks that live outside the vendor directory. For sibling binding projects, prefer `ProjectReference`.
 
 ```xml
-<!-- Internal dependency (no NuGet package, no metadata) -->
-<SwiftFrameworkDependency Include="../PaymentsCrypto/PaymentsCrypto.xcframework" />
-
-<!-- External pre-built xcframework published as its own NuGet package -->
+<!-- External / sibling package: native search path. Pair with a PackageReference. -->
 <SwiftFrameworkDependency Include="path/to/External.xcframework"
                           PackageId="SwiftBindings.External"
                           PackageVersion="1.0.0" />
+<PackageReference Include="SwiftBindings.External" Version="1.0.0" />
 ```
 
 **What it does:**
 - **Generator analysis** — provides the xcframework path so the generator can parse its ABI JSON and resolve cross-module types
 - **Wrapper compilation** — adds `-F` search paths so `swiftc` can find the dependency module
-- **NuGet dependency declaration** — if `PackageId` and `PackageVersion` metadata are present, the SDK injects a `<PackageReference>` in the NuGet package so consumers get the dependency pulled in transitively
+- **Pack-time identity** — `PackageId` and `PackageVersion` name the NuGet package that *owns* this xcframework so pack can validate the graph. They do **not** inject a `<PackageReference>`.
 
 **What it does NOT do:**
-- Bundle the dependency xcframework into *this* package — the dependency must be published as its own NuGet package (or consumers must add it as a `NativeReference` manually)
+- Put the dependency's C# assembly on this project's compile
+- Auto-inject a `<PackageReference>` into this project or into the nupkg
+- Bundle the dependency xcframework into *this* package
 
-`PackageId` and `PackageVersion` metadata are required when packing for NuGet distribution. The build warns (`SWIFTBIND040`) if they're missing. For internal frameworks that won't be published as their own NuGet package, omit these metadata — the warning is expected and can be suppressed.
+The SFD is the native half; the `PackageReference` (or a `<ProjectReference>` for a sibling) is the managed half. Missing the managed ref is `SWIFTBIND081` (`CS0246` on a generated type name). A dependency that is genuinely native-only and whose types never reach the generated C# can opt out with `NativeOnly="true"`.
+
+`PackageId` and `PackageVersion` are **required at pack time**. Missing either is error `SWIFTBIND040` — not a warning, and not suppressible. There is no "omit the metadata for internals" pack path. For an internal framework you do not publish, either give it its own small NuGet and reference that, or **remove the SFD before pack** and have consumers add a `<NativeReference>` (see below). Missing metadata is a pack-only check; a plain `dotnet build` still runs (the same `SWIFTBIND040` code is reused for a different invariant — source dropped but no wrapper referenced — that *does* fail a regular build).
 
 ### ModuleDatabase
 
@@ -100,9 +102,9 @@ Advanced escape hatches (rarely needed):
 | Scenario | Mechanism |
 |----------|-----------|
 | Sibling binding project (same solution) | `ProjectReference` only |
-| Internal framework (ObjC-only, no bindings) | `SwiftFrameworkDependency` |
-| External pre-built xcframework | `SwiftFrameworkDependency` |
-| NuGet package dependency | `PackageReference` (transitive module database is automatic) |
+| Internal framework (ObjC-only, no bindings) | `SwiftFrameworkDependency` for **build**; exclude it before pack, *or* publish it as its own NuGet and reference that |
+| External pre-built xcframework | `SwiftFrameworkDependency` **and** matching `PackageReference` (both required) |
+| NuGet package dependency | `PackageReference` for restore + `SwiftFrameworkDependency` if this project also needs the xcframework at generation time |
 
 For sibling binding projects, `ProjectReference` alone is sufficient — the SDK auto-discovers the sibling xcframework and the generator handles cross-module type resolution on the first build.
 
@@ -134,10 +136,16 @@ Internal frameworks:
   <!-- Public dependency — use ProjectReference -->
   <ProjectReference Include="../PaymentsCore/SwiftBindings.Payments.Core.csproj" />
 
-  <!-- Internal dependency — use SwiftFrameworkDependency -->
-  <SwiftFrameworkDependency Include="../PaymentsCrypto/PaymentsCrypto.xcframework" />
+  <!-- Internal dependency — native search path for build. Either publish
+       PaymentsCrypto as its own NuGet and add PackageId/PackageVersion + a
+       PackageReference, or remove this item before `dotnet pack`
+       (SWIFTBIND040). -->
+  <SwiftFrameworkDependency Include="../PaymentsCrypto/PaymentsCrypto.xcframework"
+                            NativeOnly="true" />
 </ItemGroup>
 ```
+
+`NativeOnly="true"` tells the SDK the item is not expected to contribute C# types (`SWIFTBIND081` will not fire). It does **not** relax `SWIFTBIND040`: pack still needs `PackageId`/`PackageVersion`, or the item has to come out of the project before pack.
 
 > **Only declare frameworks that your Swift module actually `import`s.** Declaring unused dependencies won't break the build, but it clutters the build graph and slows generation. ObjC-only xcframeworks are a supported dependency kind — the generator detects them via the framework's `module.modulemap`, adds them to the wrapper compiler's `-F` search path, and simply skips them during Swift ABI parsing (since there's no Swift type surface to load). What the generator does reject is a xcframework that has **neither** a Swift `.swiftmodule` **nor** an ObjC `module.modulemap` — typically a Swift framework built without library evolution support, which should not be used as a binding dependency at all.
 
@@ -164,7 +172,7 @@ Internal frameworks still need to be in the app bundle at runtime. Since `SwiftF
 
 > **Scope:** This section is about **Swift wrapper compilation** ordering, not C# type resolution. Cross-module C# types are resolved on the first build via the generator's direct ABI parsing — no two-pass is needed for that. You may still encounter a two-pass requirement for **wrapper compilation** in specific scenarios described below.
 
-Each binding project emits a Swift wrapper xcframework (`{Module}SwiftBindings.xcframework`) that the C# runtime calls into. Compiling a downstream module's wrapper (e.g., `PaymentsAuth`'s) needs the **upstream module's wrapper xcframework** (e.g., `PaymentsCore`'s) on the `-F` search path. If the upstream's wrapper doesn't exist yet, downstream wrapper compilation fails with `SWIFTBIND050` ("no such module '…SwiftBindings'").
+Each binding project emits a Swift wrapper xcframework (`{Module}SwiftBindings.xcframework`) that the C# runtime calls into. Compiling a downstream module's wrapper (e.g., `PaymentsAuth`'s) needs the **upstream module's wrapper xcframework** (e.g., `PaymentsCore`'s) on the `-F` search path. If the upstream's wrapper doesn't exist yet, downstream wrapper compilation fails with `SWIFTBIND051` ("no such module '…SwiftBindings'"). (`SWIFTBIND050` is xcframework *slicing* — a missing platform slice in the source xcframework — and is a different failure.)
 
 ### When a single pass is enough
 
@@ -331,7 +339,7 @@ All frameworks from the same vendor should use the same version number. Set `<Ve
 
 When you run `dotnet pack` on a project with `<ProjectReference>` items, MSBuild converts them to `<PackageReference>` entries in the `.nuspec`. Consumers who install `SwiftBindings.Payments.UI` automatically get `SwiftBindings.Payments.Auth` and `SwiftBindings.Payments.Core` as transitive dependencies.
 
-For `<SwiftFrameworkDependency>` items with `PackageId` and `PackageVersion` metadata, the SDK injects those as additional `<PackageReference>` entries in the NuGet package.
+`<SwiftFrameworkDependency>` does **not** inject `<PackageReference>` entries. Pack requires `PackageId`/`PackageVersion` on every SFD (`SWIFTBIND040`) and a matching `<PackageReference>` or `<ProjectReference>` on this project so NuGet restore actually pulls the dependency (`SWIFTBIND081`). Sibling `ProjectReference`s are converted to package dependencies by `dotnet pack` as usual.
 
 ### Wrapper architectures
 
@@ -373,7 +381,9 @@ To disable auto-detection:
 
 | Symptom | Likely Cause | Fix |
 |---------|-------------|-----|
-| `SWIFTBIND050`: "no such module 'PaymentsCore'" | Missing dependency xcframework on search path | Add `<ProjectReference>` or `<SwiftFrameworkDependency>` pointing to the dependency xcframework |
+| `SWIFTBIND051`: "no such module 'PaymentsCoreSwiftBindings'" | Missing **wrapper** xcframework on the search path (or the wrapper failed to compile) | Add `<ProjectReference>` so MSBuild builds the upstream wrapper first, or declare the dependency xcframework as `<SwiftFrameworkDependency>`. `SWIFTBIND050` is a different error — source xcframework *slicing*. |
+| `SWIFTBIND040` at pack | An SFD is missing `PackageId` or `PackageVersion` | Add both, plus a matching `<PackageReference>`, or remove the SFD before pack. Not a warning. |
+| `SWIFTBIND081` | An SFD has a `PackageId` but no matching managed reference | Add the `<PackageReference>` / `<ProjectReference>`, or mark the item `NativeOnly="true"` if no C# types from it can reach this binding. |
 | `SWIFTBIND060`: types were skipped | Generator couldn't resolve dependency types | Ensure the dependency is declared (as `ProjectReference` for siblings, or `SwiftFrameworkDependency` for internal/external xcframeworks) — the generator resolves cross-module types automatically once the xcframework is on its dependency list |
 | `SWIFTBIND080`: cross-module dependency detected | Auto-detection found an import with no matching project | Add `<ProjectReference>` (sibling project) or `<SwiftFrameworkDependency>` (external xcframework) as suggested in the warning |
 | `CS0246`: type not found during C# compilation | Missing `<ProjectReference>` to the project that defines the type | Add `<ProjectReference>` to the dependency binding project |

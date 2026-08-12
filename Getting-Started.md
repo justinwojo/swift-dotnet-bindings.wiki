@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- **macOS** with **[Xcode 26](https://developer.apple.com/xcode/)** or later
+- **macOS** with **[Xcode 26](https://developer.apple.com/xcode/)** (any `26.x`). The tested envelope is major 26 — a newer or older major warns (`SWIFTBIND055`) and fails under `--strict-inputs`. See [Platform Compatibility](Platform-Compatibility).
 - **.NET 10 SDK** with the workload for your target platform:
   ```bash
   dotnet workload install ios           # iOS
@@ -155,7 +155,7 @@ For pre-built xcframeworks that aren't sibling projects:
 </ItemGroup>
 ```
 
-This adds a `-F` search path for wrapper compilation and a `<PackageReference>` in the NuGet package for consumers. Both `PackageId` and `PackageVersion` are required for packaging.
+This adds a `-F` search path for wrapper compilation. Both `PackageId` and `PackageVersion` are **required at pack time** (`SWIFTBIND040`) — they identify the NuGet package that owns the xcframework. They do **not** inject a `<PackageReference>`: add a matching `<PackageReference>` (or a `<ProjectReference>` for a sibling) yourself so the dependency's C# types are on the compile, or the generated code fails with `CS0246` (`SWIFTBIND081`). There is no "omit the metadata for internals" pack path.
 
 For complex multi-vendor setups with internal dependencies and cross-module resolution, see [Multi-Framework Libraries](Multi-Framework-Libraries).
 
@@ -195,11 +195,11 @@ dotnet run --project src/Swift.Bindings/src -- \
 | `{Module}SwiftBindings.xcframework/` | Compiled Swift wrapper |
 | `{Module}.SwiftUIBridge.cs` + `.swift` | SwiftUI bridge (if views detected) |
 | `{Module}.Swift.{Platform}.csproj` + `.targets` | Ready-to-build project and NuGet targets |
-| `{Module}.api-surface.md` | Generated member list — the emitted methods and free functions, grouped by containing type |
+| `{Module}.api-surface.md` | Generated member list — the emitted methods, free functions, properties, and subscripts, grouped by containing type. Also packed as the binding package's README. |
 | `binding-report.json` | Coverage report — what was bound and what was skipped |
 | `binding-failure-report.json` | Written **only when generation fails** — structured evidence for the failure. Cleared by the next successful run. |
 
-> **File names use the C# namespace**, which defaults to the Swift module name (see [Customization](Customization) if you override it). The C# output was a single `{Module}.cs` in earlier releases; it is now split so a type's generated code is easy to find and diff. Nothing about the public API changed — the generated project compiles the whole `{Module}.Types.*.cs` set for you. `{Module}.api-surface.md` is regenerated on every build from the members the generator actually emitted, so it's a closer answer to "what does this binding expose?" than the Swift source — point a README's member list at it rather than transcribing by hand. It currently lists methods and free functions; properties and subscripts are not enumerated yet, so their absence there doesn't mean the binding lacks them.
+> **File names use the C# namespace**, which defaults to the Swift module name (see [Customization](Customization) if you override it). The C# output was a single `{Module}.cs` in earlier releases; it is now split so a type's generated code is easy to find and diff. Nothing about the public API changed — the generated project compiles the whole `{Module}.Types.*.cs` set for you. `{Module}.api-surface.md` is regenerated on every build from the members the generator actually emitted, so it's a closer answer to "what does this binding expose?" than the Swift source — it also ships as the binding package's README. Absence there means the member was not emitted. Additive convenience overloads (a `string` parameter standing in for a `URL`, an `int` standing in for `nint`) are a deliberate exception and may be present in the C# without a row.
 
 **ObjC frameworks** (auto-detected):
 
@@ -287,7 +287,7 @@ Skipped members include a reason (e.g., `UnsupportedSignature`, `UnsupportedClos
 
 ## Upgrading
 
-Already have Swift Bindings installed? See the **[Upgrading guide](Upgrading)**.
+Already have Swift Bindings installed? See the **[Upgrading guide](Upgrading)** — 0.19.0 renames overloads and Objective-C types, and one SwiftUI `Bool` default is a silent behavior change.
 
 ## Next Steps
 

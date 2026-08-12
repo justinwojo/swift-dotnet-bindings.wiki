@@ -221,13 +221,18 @@ Both method signatures and properties use idiomatic C# types.
 |-------|----|
 | `String` | `string` |
 | `Array<T>` | `IReadOnlyList<T>` (return) / `IEnumerable<T>` (param) |
+| `Set<T>` | `IReadOnlySet<T>` (both directions) |
+| `Dictionary<K,V>` | `IReadOnlyDictionary<K,V>` (return) / `IDictionary<K,V>` (param) |
 | `Optional<T>` | `T?` |
 | `Int` | `nint` |
 | `Bool` | `bool` |
 | `URL` | `NSUrl` |
+| `Date` | `DateTimeOffset` |
+| `UUID` | `Guid` |
 | `Data` | `byte[]` |
-| `UnsafeMutableRawBufferPointer` | `Span<byte>` |
-| `UnsafeRawBufferPointer` | `ReadOnlySpan<byte>` |
+| `Decimal` | `Foundation.NSDecimalNumber` |
+| `UnsafeMutableRawBufferPointer` | `Span<byte>` (sync parameters; not returns or escaping/async positions) |
+| `UnsafeRawBufferPointer` | `ReadOnlySpan<byte>` (same scope) |
 
 ```swift
 // Swift

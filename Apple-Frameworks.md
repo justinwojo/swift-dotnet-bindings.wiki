@@ -243,7 +243,7 @@ dotnet new swift-binding -n MyFramework
 Replace the xcframework-based setup with an Apple framework target:
 
 ```xml
-<Project Sdk="SwiftBindings.Sdk/0.18.0">
+<Project Sdk="SwiftBindings.Sdk/0.19.0">
   <PropertyGroup>
     <TargetFramework />
     <TargetFrameworks>net10.0-ios26.2;net10.0-macos26.2</TargetFrameworks>

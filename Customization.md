@@ -29,12 +29,12 @@ The generator (run via `dotnet run --project src/Swift.Bindings/src -- --help` w
 | `--module-database <path>` | Load a dependency module database XML for cross-module type resolution. Repeatable. Generated alongside bindings as `{Module}Database.xml`. |
 | `--no-auto-detect` | Disable automatic dependency detection from binary linkage analysis. |
 | `--skip-wrapper-compilation` | Generate C# bindings and Swift wrapper source but skip wrapper compilation. Used by the SDK to defer compilation until after dependencies are built. |
-| `--skip-thunk-compilation` | Skip native ARM64 thunk assembly compilation. Generated `.arm64.s` files are not assembled or linked, so thunk symbols will be missing from the wrapper binary. |
+| `--skip-thunk-compilation` | Skip native thunk assembly compilation (ARM64 and SysV AMD64). Generated `.arm64.s` / `.x86_64.s` files are not assembled or linked, so thunk symbols will be missing from the wrapper binary. |
 | `--compile-wrapper-only` | Compile existing `.swift` wrapper files without parsing or C# generation. Requires `--xcframework` and `-o`. Used by the SDK for deferred wrapper compilation. |
 | `--compile-bridge-only` | Compile existing `.SwiftUIBridge.swift` files into a `{Module}Bridge.xcframework` and update `binding-metadata.props`. Skips parsing and C# generation. Requires `--xcframework` and `-o`. |
 | `--objc` | Force the ObjC binding pipeline (auto-detected if not specified). |
 | `--config <path>` | Path to a `.swiftbindings.json` config file. Default: `.swiftbindings.json` in the current directory. |
-| `--strict-inputs` | Fail closed: turn recorded input degradations — dropped members, downgraded marshalling, unresolved dependencies, a protocol existential that fell back to `object` (`SWIFTBIND023`), or a *recognized* Xcode toolchain outside the tested range (`SWIFTBIND055`) — into a **non-zero exit** instead of emitting a quietly narrowed binding. A `SWIFTBIND055` raised only because no Xcode could be queried stays a warning even here ("couldn't verify" isn't "verified out of range"). Off by default. |
+| `--strict-inputs` | Fail closed on **input-resolution** degradations — among others: device→simulator slice fallback, missing swiftinterface, ABI-JSON fallback, `.tbd` ambiguity, ABI `json_format_version` mismatch, unrecognized ABI node kinds, a degraded auto-detected dependency, or a *recognized* Xcode major outside the tested range. Those surface as `SWIFTBIND027`. A `SWIFTBIND055` raised only because no Xcode could be queried stays a warning ("couldn't verify" isn't "verified out of range"). Emission-time warnings such as `SWIFTBIND023` (existential degraded to `object`) are **not** escalated. Off by default. |
 | `--no-verify-csharp` | Opt out of the in-generator C# verification gate. By default a standalone, wrapper-compiling generation builds the emitted `.csproj` and fails publication (`SWIFTBIND113`) when the generated C# does not compile, rather than shipping a binding whose consumer build breaks. Pass this when the binding is already compiled downstream (the MSBuild SDK's own two-pass build does) to skip the redundant build. Inert in `--sdk-mode` and when no wrapper is compiled. |
 | `--verification-package-feed <dir>` | A run-scoped NuGet feed directory the in-generator C# verification build restores from *in addition* to your configured sources. Lets a multi-module run resolve an in-run sibling binding's package locally during verification — an orchestrator packs each sibling into this feed in dependency order before verifying the dependent — without changing the emitted `.csproj`'s consumer-facing `PackageReference`. Additive only: an empty feed or an un-packed sibling still fails restore rather than passing silently. Setting it disables the verification cache, since the feed isn't part of the cache key. |
 | `--emit-input-graph <path>` | Write the binding input graph's dependency-first module order and the real (import-derived) inter-module dependencies to this JSON path, for an orchestrator that needs to pack multi-module siblings in topological order. Advisory only — never fails generation. |
@@ -60,8 +60,10 @@ When using the `SwiftBindings.Sdk`, these MSBuild properties can be set in your 
 
 | Property | Default | Description |
 |----------|---------|-------------|
-| `SwiftWrapperArchitectures` | `all` | Which platform slices to compile the Swift wrapper for. `simulator` = simulator only (fastest builds), `device` = device only, `all` = both simulator and device. The SDK defaults to `all` so that `dotnet pack` always succeeds (the CLI defaults to `simulator`). Override to `simulator` during development for faster iteration — but remember to set back to `all` before packing. |
+| `SwiftWrapperArchitectures` | `all` | Which **platform slices** to compile the Swift wrapper for. `simulator` = simulator only (fastest builds), `device` = device only, `all` = both simulator and device. The SDK defaults to `all` so that `dotnet pack` always succeeds (the CLI defaults to `simulator`). Override to `simulator` during development for faster iteration — but remember to set back to `all` before packing. |
+| `SwiftTargetArchitectures` | `auto` | Which **CPU architectures** to fold into the wrapper (`auto`, `arm64`, `arm64,x86_64`, …). `auto` emits a fat `arm64+x86_64` wrapper when the source xcframework includes an `x86_64` slice, and `arm64`-only otherwise. An architecture you list explicitly that then fails to build is `SWIFTBIND056` — always an error, not downgraded by `SwiftWrapperRequired`. |
 | `SwiftWrapperRequired` | `true` | Whether "no usable Swift wrapper was produced" (`SWIFTBIND051` — either compilation failed, or the generated C# couldn't be reconciled against the symbols that survived it) should be a build error (`true`) or a warning (`false`). Set to `false` for libraries with known internal type issues where wrapper compilation cannot succeed. When there's no wrapper, constructor, destroy, and async wrapper features are unavailable — affected methods throw `DllNotFoundException` at runtime, but direct P/Invoke bindings still work. Does **not** downgrade `SWIFTBIND056` (an explicitly-requested architecture that failed to build). |
+| `SwiftBridgeRequired` | `true` | Whether a missing or failed SwiftUI bridge (`SWIFTBIND052`) is a build error (`true`) or a warning (`false`). Default is error because the generated session types would ship with no native behind them. Set to `false` only to triage; do not publish a package that way. See [SwiftUI Interop](SwiftUI-Interop#build-integration). |
 
 ### NuGet Packaging
 
@@ -150,7 +152,7 @@ The `Include` value is the framework's Swift module name (e.g., `HealthKit`, `Co
 
 ### `SwiftFrameworkDependency`
 
-Declares a dependency xcframework that your library imports. Each item adds a `-F` search path for Swift wrapper compilation and injects a `<PackageReference>` in the NuGet package for consumers.
+Declares a dependency xcframework that your library imports. Each item adds a `-F` search path for Swift wrapper compilation. It does **not** inject a `<PackageReference>` — see below.
 
 ```xml
 <ItemGroup>
@@ -164,7 +166,7 @@ Declares a dependency xcframework that your library imports. Each item adds a `-
 
 | Metadata | Required | Description |
 |----------|----------|-------------|
-| `PackageId` | For NuGet pack | NuGet package ID for the dependency. Used to generate a `<PackageReference>` in the NuGet package so consumers get the dependency automatically. `dotnet pack` **fails** with `SWIFTBIND040` if missing; a plain build is unaffected. |
+| `PackageId` | For NuGet pack | NuGet package ID of the package that *owns* this xcframework. Identifies the dependency at pack time — it does not inject a `<PackageReference>`. Missing metadata fails **`dotnet pack`** (`SWIFTBIND040`); a plain build still runs. (The same diagnostic code is reused for a different invariant that can fail a regular build.) |
 | `PackageVersion` | For NuGet pack | NuGet package version for the dependency. Paired with `PackageId`. `dotnet pack` **fails** with `SWIFTBIND040` if missing. |
 | `ModuleDatabasePath` | No | Path to a dependency module database XML (e.g., `DependencyDatabase.xml`). Enables cross-module type resolution — the generator can resolve types from the dependency instead of falling back to `AnyType`. Build warns (`SWIFTBIND073`) if the path doesn't exist. |
 | `NativeOnly` | No | Set to `true` to declare that none of the dependency's types can reach the generated C#, opting the item out of the managed-reference check described below. |

@@ -25,6 +25,19 @@ handle.Write(data);
 
 The `SB1001` analyzer reports an **Info**-level diagnostic for undisposed Swift class locals — a gentle reminder, not a warning.
 
+### Writing through a struct property
+
+A generated property that returns a Swift struct hands back a **copy**. Writing to a field of that copy — or calling a mutating method on it — updates the copy and discards it. Non-frozen structs project as classes, so the C# compiler has no reason to object:
+
+```csharp
+config.Viewport.Width = 100;          // lost — hits a temporary
+var viewport = config.Viewport;
+viewport.Width = 100;
+config.Viewport = viewport;           // the write reaches the original
+```
+
+The `SB1003` analyzer reports a **warning** on this shape (assignment, `+=`, `++`/`--`, mutating calls, indexers). It stays silent on protocol-typed receivers, where the write may be to *your* implementation. Full details, including the protocol false-negative, are in [Known Limitations](Known-Limitations#writing-to-a-swift-struct-through-a-property).
+
 ### Equality and identity
 
 A Swift class that does **not** conform to `Equatable` gets `Equals`/`GetHashCode` keyed on the live Swift handle: two C# wrappers that point at the same Swift instance compare equal, and a wrapper stays findable as a `Dictionary`/`HashSet` key even after it — or another wrapper for the same object — has been `Dispose`d. That is **reference identity** (same underlying Swift object), not structural value equality. A class that **does** conform to Swift's `Equatable` instead gets value equality dispatched to Swift's `==` (and, when it also conforms to `Hashable`, a matching `GetHashCode`) — the same value semantics as the enum and struct projections described in [Supported Features](Supported-Features#enum-support).
@@ -183,7 +196,7 @@ When an async P/Invoke hands off a reference to a Swift async continuation, the 
 
 ### 9. Wrapper-library routing is all-or-nothing per member
 
-A given method routes through exactly one mechanism: `@_cdecl` wrapper (`CallingConvention.Cdecl`), native ARM64 thunk (`CallingConvention.Cdecl`), or direct P/Invoke (`CallConvSwift`).
+A given method routes through exactly one mechanism: `@_cdecl` wrapper (`CallingConvention.Cdecl`), native thunk (`CallingConvention.Cdecl`, ARM64 or SysV AMD64), or direct P/Invoke (`CallConvSwift`).
 
 ### 10. Proxy/existential bridge objects must be explicitly disposable and idempotent
 

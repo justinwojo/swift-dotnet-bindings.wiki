@@ -14,13 +14,13 @@ them — and exactly which of those move a requirement downstream when the tooli
 |---|---|---|---|
 | **.NET band** — `net10.0` | The TFM of the generated binding (`net10.0-ios26.0`) | Authors **and** consumers | No — build-time only |
 | **Apple SDK / target platform version (TPV)** — the `-ios26.0` part | Pinned in the binding's TFM | Authors **and** consumers | No — build-time only |
-| **Minimum deployment OS** — `SupportedOSPlatformVersion` | Binding csproj; clamped to a `15.0` floor (all platforms today) | End-user **devices** | **Yes** — the only axis devices see |
+| **Minimum deployment OS** — `SupportedOSPlatformVersion` | Binding csproj; clamped to a per-platform floor (iOS/tvOS/Catalyst `15.0`, macOS `12.0`) | End-user **devices** | **Yes** — the only axis devices see |
 | **Xcode** — the toolchain | The author's machine (and any consumer's app build) | Authors directly; consumers indirectly | No — build-time only |
 
 The key idea is that **the build-time SDK version and the runtime device floor are separate
 properties.** Building against the iOS 26 SDK does **not** force end users onto iOS 26: the binding's
 `SupportedOSPlatformVersion` (its deployment floor) is independent of the iOS 26 SDK it compiles
-against, so it can target a floor as low as `15.0`. This works because Swift is ABI-stable on Apple
+against, so it can target a floor as low as `15.0` on iOS (or `12.0` on macOS). This works because Swift is ABI-stable on Apple
 platforms — a stable-ABI app links the OS-resident `/usr/lib/swift` at run time rather than carrying
 its own copy — which is the same design these bindings already rely on for App Store packaging. (The
 floor is a per-binding property; the OS your end users actually need is whatever the *source library's*
@@ -42,12 +42,18 @@ For an iOS binding, the generator emits a project with:
   `--swift-runtime-version`) **requires** an explicit `--platform-version` and fails fast without one,
   so the nupkg is labeled for a specific Apple workload cut rather than silently inheriting `26.0`.
 - The **deployment floor** is the source framework's own `MinimumOSVersion`, clamped up to a
-  `15.0` floor. The generator applies a single `15.0` floor across **all** platforms today
-  (iOS, macOS, tvOS, Mac Catalyst) — so a macOS framework whose own minimum is below 15 still emits
-  `15.0`. The floor rises above 15 only when the source library's own minimum is higher. Caveat:
-  if the framework's `MinimumOSVersion` is missing, malformed, or a vendor sentinel (≥ `100.0`), the
-  generator falls back to `15.0`, which can *understate* the library's true OS requirement — verify
-  the floor against the vendor's stated minimum if in doubt.
+  **per-platform** floor:
+
+  | Platform | Floor |
+  |---|---|
+  | iOS, tvOS, Mac Catalyst | `15.0` |
+  | macOS | `12.0` |
+
+  A macOS framework whose own minimum is 11 still emits `12.0`; one whose own minimum is 13 emits
+  `13.0`. The floor rises above the platform default only when the source library's own minimum is
+  higher. Caveat: if the framework's `MinimumOSVersion` is missing, malformed, or a vendor sentinel
+  (`≥ 100.0`), the generator falls back to **that platform's** floor, which can *understate* the
+  library's true OS requirement — verify the floor against the vendor's stated minimum if in doubt.
 
 ## A. If you generate your own bindings (author)
 

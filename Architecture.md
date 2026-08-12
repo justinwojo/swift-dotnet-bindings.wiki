@@ -1,6 +1,6 @@
 # Architecture
 
-How the generator works under the hood. You don't need to understand any of this to use the tool — this is for the curious.
+How the generator works under the hood. You don't need any of this to *use* the tool — this page is for contributors and the curious. For a first binding, start at [Getting Started](Getting-Started). Design rationale that tracks the current implementation lives in the [repository's `src/docs/Design/`](https://github.com/justinwojo/swift-dotnet-bindings/tree/main/src/docs/Design).
 
 ## Pipeline Overview
 
@@ -41,7 +41,7 @@ Swift Framework (.xcframework)
 │     Emits all C# + Swift wrapper source                     │
 ├─────────────────────────────────────────────────────────────┤
 │  6. SwiftWrapperCompiler + NativeThunkCompiler              │
-│     Compile generated .swift + .arm64.s →                   │
+│     Compile generated .swift + .arm64.s / .x86_64.s →       │
 │     {Module}SwiftBindings.xcframework                       │
 └─────────────────────────────────────────────────────────────┘
          │
@@ -49,16 +49,22 @@ Swift Framework (.xcframework)
 ┌──────────────────────────────────────────┐
 │         Generated Output                 │
 ├──────────────────────────────────────────┤
-│  {Module}.cs            (C# bindings)    │
-│  {Module}.swift         (wrappers)       │
+│  {Module}.cs                 (prelude)   │
+│  {Module}.Types.{Type}.cs    (per type)  │
+│  {Module}.Wrapper.swift                  │
 │  {Module}SwiftBindings.xcframework       │
-│  binding-report.json    (metrics)        │
+│  {Module}.api-surface.md                 │
+│  binding-report.json                     │
+│  binding-failure-report.json (on fail)   │
 │  {Module}.Swift.{Platform}.csproj        │
 └──────────────────────────────────────────┘
 ```
 
-**No top-level `Marshaler` component sits between parse and emit.** Marshalling logic — how a Swift type crosses the boundary, which SafeHandle or buffer struct to use, witness table dispatch vs direct P/Invoke, closure trampolines, etc. — is distributed across:
+Standalone generation then **compiles what it just emitted** (Swift wrapper and C#). A member that does not compile is withdrawn and the module is re-emitted without it, until the remainder compiles clean or the run **fails closed** (`binding-failure-report.json`). Under the MSBuild SDK that compile happens in the project build instead. See [Getting Started — Binding Report](Getting-Started#binding-report).
 
+Marshalling is **not** a single pre-emit stage. There *is* a `Marshaler/` folder (`Conductor`, type projections, handlers); the decisions it makes — SafeHandle vs buffer, witness dispatch vs direct P/Invoke, closure trampolines — are also interleaved through `ModuleProcessor`, the `*Handler` classes, and `ITypeProjection` visitors:
+
+- `Marshaler/` (`Conductor`, projections)
 - `ModuleProcessor` and its visitors
 - The various `*Handler` classes inside `StringEmitter`
 - The `ITypeProjection` / `IProjectionVisitor` implementations
@@ -139,7 +145,7 @@ There is no single `Marshaler` class — the marshalling policy is distributed a
 ### Swift Emission
 
 - **@_cdecl wrappers** — C-callable entry points for constructors, methods, and properties where the calling convention requires C compatibility (non-blittable types, float-field structs, dispatch thunks, etc.)
-- **Native ARM64 thunks** — assembly-level bridges from `CallConvCdecl` to `swiftcc` for synchronous, non-generic methods with blittable signatures
+- **Native thunks** — assembly-level bridges from `CallConvCdecl` to `swiftcc` for synchronous, non-generic methods with blittable signatures. ARM64 and SysV AMD64 (`x86_64`) both ship.
 - **Async wrappers** — `@_cdecl` functions that bridge async Swift calls to C# callbacks
 - **Protocol dispatch stubs** — functions for witness table access
 - **Closure Cdecl wrappers** — functions that convert `@convention(c)` closures to `@convention(swift)`
@@ -220,9 +226,9 @@ The `SwiftBindings.Runtime` package provides the core interop types: `SwiftStrin
 
 Generated P/Invoke declarations use one of three mechanisms to call Swift code from C#:
 
-### Native ARM64 Thunks
+### Native Thunks (ARM64 and AMD64)
 
-For synchronous, non-generic methods with blittable signatures, the generator emits ARM64 assembly thunks — tiny bridging functions that translate from the C calling convention (`CallConvCdecl`) to the Swift calling convention at the register level. These are compiled into the wrapper xcframework alongside @_cdecl functions.
+For synchronous, non-generic methods with blittable signatures, the generator emits assembly thunks — tiny bridging functions that translate from the C calling convention (`CallConvCdecl`) to the Swift calling convention at the register level. ARM64 and SysV AMD64 both ship. These are compiled into the wrapper xcframework alongside @_cdecl functions.
 
 Thunk templates handle:
 - **Tail call** — single `b` instruction for returns ≤16 bytes (zero overhead)
@@ -231,7 +237,7 @@ Thunk templates handle:
 - **Struct return bridge** — saves x8, calls Swift, stores registers to the result buffer
 - **SwiftError-in-x21** — captures error output for throwing functions
 
-Thunks are the first mechanism attempted. They're ineligible for async methods, generics, closures, inout parameters, non-frozen struct accessors, and methods with types that can't be lowered to registers.
+Thunks are the first mechanism attempted (ARM64 on Apple Silicon; SysV AMD64 on Intel / x64 simulators). x64 coverage is not 1:1 with ARM64 — register-spilling shapes decline and fall back to `@_cdecl`. They're ineligible for async methods, generics, closures, inout parameters, non-frozen struct accessors, and methods with types that can't be lowered to registers. Six stdlib generic-collection mutating operations always route through clang `swiftcall` C wrappers (arm64 included) because the Mac Catalyst-x64 Mono trampoline corrupts `self` on that `sret` + integer-args + `SwiftSelf` shape.
 
 ### @_cdecl Swift Wrappers
 
@@ -267,7 +273,7 @@ src/
 │   └── Reporting/               Binding report generation
 ├── Swift.Runtime/src/           Runtime library
 │   └── Swift/                   SwiftString, SwiftArray, ARC, SafeHandle
-├── Swift.Analyzers/             Roslyn analyzer (SB1001: undisposed ISwiftObject)
+├── Swift.Analyzers/             Roslyn analyzers (SB1001 undisposed, SB1002 retain cycle, SB1003 struct write-back)
 ├── Swift.Bindings.Sdk/          MSBuild SDK package
 └── Swift.Bindings.Templates/    dotnet new template
 
@@ -283,7 +289,7 @@ build/
 
 This project is a fork of Microsoft's [`dotnet/runtimelab` (feature/swift-bindings branch)](https://github.com/dotnet/runtimelab/tree/feature/swift-bindings) — an experimental effort that established the foundational architecture: the ABI parser, type database, marshaler/emitter pipeline, and the core runtime types (`SwiftString`, `SwiftSafeHandle`, `TypeMetadata`).
 
-That experiment went inactive in an early state, handling only basic classes, structs, and simple method signatures. This fork extends the generator substantially — adding protocols, generics, closures, async/await, enums with associated values, SwiftUI bridging, protocol extensions, witness table dispatch, native ARM64 thunks, NativeAOT device support, and much more.
+That experiment went inactive in an early state, handling only basic classes, structs, and simple method signatures. This fork extends the generator substantially — adding protocols, generics, closures, async/await, enums with associated values, SwiftUI bridging, protocol extensions, witness table dispatch, native thunks (ARM64 and AMD64), NativeAOT device support, and much more.
 
 ---
 

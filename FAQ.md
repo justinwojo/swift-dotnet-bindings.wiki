@@ -6,6 +6,10 @@
 
 Swift Bindings generates C# bindings from compiled Swift (or Objective-C) frameworks, so you can call native Apple libraries from .NET apps — without writing any interop code by hand. See [Home](Home) for the full overview.
 
+### I'm already on an older SDK. What breaks when I move to 0.19.0?
+
+Two source-breaking rename waves (Objective-C Swift-import names, and overloads named from labels/types instead of `Foo2`) plus one silent SwiftUI `Bool`-default change. See [Upgrading](Upgrading).
+
 ### Are there any published library samples?
 
 Yes! The [swift-dotnet-packages](https://github.com/justinwojo/swift-dotnet-packages) repo provides ready-to-use NuGet packages for popular third-party libraries:
@@ -72,7 +76,7 @@ Yes — the generator auto-detects ObjC frameworks and produces standard `ApiDef
 
 ### Will my app crash on iOS Simulator?
 
-Most APIs work fine on Simulator. The vast majority of P/Invokes use `CallConvCdecl` — either through native ARM64 thunks or @_cdecl Swift wrappers — and work identically on both Mono (Simulator) and NativeAOT (device). The remaining methods use direct `CallConvSwift`, which works on both runtimes for most patterns. Methods that can't receive thunks or wrappers are annotated with `SB0001` warnings. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture).
+Most APIs work fine on Simulator. The vast majority of P/Invokes use `CallConvCdecl` — either through native thunks (ARM64 and SysV AMD64) or @_cdecl Swift wrappers — and work identically on both Mono (Simulator) and NativeAOT (device). The remaining methods use direct `CallConvSwift`, which works on both runtimes for most patterns. Methods that can't receive thunks or wrappers are annotated with `SB0001` warnings. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture).
 
 ### Should I use NativeAOT?
 
@@ -88,7 +92,7 @@ No — the GC finalizer calls `swift_release` automatically (just like Xamarin's
 
 ### How much of a library's API gets bound?
 
-The great majority of members. The `binding-report.json` in the output directory documents exactly what was bound and what was skipped (with reasons). See [Binding Report](Getting-Started#binding-report). For the list of members the generator actually emitted, read `{Module}.api-surface.md`, which is regenerated from the emitted surface on every build (methods and free functions today — properties and subscripts aren't enumerated yet).
+The great majority of members. The `binding-report.json` in the output directory documents exactly what was bound and what was skipped (with reasons). See [Binding Report](Getting-Started#binding-report). For the list of members the generator actually emitted, read `{Module}.api-surface.md` — methods, free functions, properties, and subscripts, regenerated on every build, and packed as the binding package's README. Absence there means the member was not emitted.
 
 ### What happens to the parts of my library that aren't supported?
 

@@ -10,7 +10,7 @@ NativeAOT produces ahead-of-time compiled native code, providing the best runtim
 2. **Full AOT compilation** — no JIT compilation overhead, deterministic startup, no finalizer-thread JIT issues
 3. **Compact binaries** — NativeAOT produces small native binaries (~2 MB for a test app)
 
-The same generated bindings work on both runtimes. The vast majority of P/Invokes use `CallConvCdecl` — either through native ARM64 thunks or @_cdecl Swift wrappers — and work identically on Mono and NativeAOT. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture) for the full breakdown.
+The same generated bindings work on both runtimes. The vast majority of P/Invokes use `CallConvCdecl` — either through native thunks (ARM64 and SysV AMD64) or @_cdecl Swift wrappers — and work identically on Mono and NativeAOT. See [Known Limitations: Calling Convention Architecture](Known-Limitations#calling-convention-architecture) for the full breakdown.
 
 > **Note:** NativeAOT has one known calling convention issue: custom C# structs with `float`/`double` fields have values placed in GPR instead of FPR on ARM64. System types like `CGRect` are unaffected. The generator automatically detects float-field structs and routes them through `@_cdecl` wrappers, so this is transparent to consumers.
 
@@ -107,25 +107,9 @@ To force a specific mode, set it explicitly in your `.csproj`:
 
 ## Diagnostic IDs
 
-The generator uses custom diagnostic IDs instead of generic `CS0618`/`CS0619`:
+The one diagnostic that changes meaning between Mono and NativeAOT is **`SB0001`**: a direct `CallConvSwift` P/Invoke with no `@_cdecl` wrapper or native thunk. It may crash on Mono (Simulator) and is safe on NativeAOT. `SwiftBindingsInteropMode` auto-suppresses it in `Direct` (device) mode. Those members are also `[EditorBrowsable(Never)]`.
 
-| ID | Meaning | Suppressible? |
-|----|---------|---------------|
-| `SB0001` | **CallConvSwift fallback** — method uses direct `CallConvSwift` P/Invoke (no @_cdecl wrapper or native thunk available). May crash on Mono. Safe on NativeAOT. Also marked `[EditorBrowsable(Never)]`, so it stays out of IntelliSense while remaining callable and compilable. | Yes — auto-suppressed in `Direct` mode |
-| `SB0002` | **No usable result** — either the P/Invoke entry point isn't exported by the library (throws `EntryPointNotFoundException` on any runtime), or the return type was emitted with no usable members, so the returned value can't be consumed. | No — always relevant |
-| `SB0003` | **Non-dispatchable protocol member** — this member cannot be called on protocol-typed values (e.g., `any MyProtocol`). Throws `NotSupportedException` at runtime. Use a concrete type instead. | No — always relevant |
-| `SB0004` | **Empty protocol interface** — all members were skipped during binding generation. The interface exists for type identity but has no callable API surface. | No — always relevant |
-| `SB0005` | **Closure parameter not bridgeable** — the method's closure parameter has a shape that can't be called from C# yet, so the parameter is typed `object?` and the body throws `NotSupportedException`. Exposed for visibility only, on every runtime. | No — always relevant |
-| `SB0006` | **Protocol proxy unavailable** — the member's reverse-dispatch conformance couldn't be generated, so any read or return could only throw. Emitted as an `[Obsolete]` **error**, so calling it doesn't compile. A setter, where the member has one, still works. | No — a build error by design |
-| `SB0008` | **Consume-degraded proxy member** — this position accepts a protocol existential whose proxy conformance was suppressed, so a C#-authored conformer passed here silently never gets called back from Swift. A Swift-vended value round-trips normally. | No — always relevant |
-| `SB1001` | **Undisposed ISwiftObject** — Roslyn analyzer **info-level** diagnostic when a local `ISwiftObject` variable isn't disposed via `using` or `Dispose()`. The GC finalizer handles cleanup safely on both runtimes; this is a gentle reminder for deterministic cleanup of scarce resources. | No — always relevant |
-| `SB1002` | **Possible retain cycle** — Roslyn analyzer warning when a callback passed to a Swift-backed object captures that same object. If the callback is stored, the cycle spans both heaps and neither runtime can break it. Capture a `WeakSwiftReference<T>` instead. | No — always relevant |
-
-Note that `SwiftBindingsInteropMode` governs **`SB0001` only** — it is the one diagnostic whose relevance depends on the runtime. Every other ID above describes a condition that holds on Mono and NativeAOT alike, which is why none of them is mode-suppressed.
-
-### Why Custom Diagnostic IDs?
-
-Custom IDs (`SB0001`–`SB0006` and `SB0008`; `SB0007` is reserved) are emitted as `[Obsolete]` attributes in generated code. `SB1001` and `SB1002` come from the Roslyn analyzers shipped with the runtime package. All IDs are scoped to Swift binding packages — suppressing `SB0001` does not affect `[Obsolete]` warnings from other packages, unlike suppressing `CS0618` globally which would hide unrelated deprecation warnings.
+Every other `SB*` ID describes a condition that holds on both runtimes. The full table — including `SB0009` (tombstone), `SB0010` (inert reverse-dispatch protocol), and `SB1003` (struct write-back) — lives in [Troubleshooting — Binding Diagnostic IDs](Troubleshooting#binding-diagnostic-ids).
 
 ## Dual-Runtime Compatibility
 

@@ -33,7 +33,17 @@ The MSBuild SDK (`SwiftBindings.Sdk`) handles bridge compilation automatically. 
 
 No additional configuration is needed — if your xcframework contains SwiftUI views, the bridge is compiled and packaged alongside the wrapper.
 
-If bridge compilation fails (e.g., due to missing dependencies), you'll see warning `SWIFTBIND052`. The main bindings remain unaffected — only bridge-based SwiftUI sessions will throw `DllNotFoundException` at runtime. See [Troubleshooting](Troubleshooting#msbuild-sdk-errors) for details.
+If bridge compilation fails (e.g., due to missing dependencies, or the bridge produced only one platform slice), the build fails with **error** `SWIFTBIND052`. The generated session types would ship with no native behind them and throw `DllNotFoundException` at runtime; failing the build is cheaper than discovering that in the app. The main bindings are unaffected.
+
+To ship a binding *without* its SwiftUI bridge — triage, not a shipping config — set:
+
+```xml
+<PropertyGroup>
+  <SwiftBridgeRequired>false</SwiftBridgeRequired>
+</PropertyGroup>
+```
+
+That demotes `SWIFTBIND052` to a warning. Leave the default (`true`) for anything you publish. See [Troubleshooting](Troubleshooting#msbuild-sdk-errors) and [Customization](Customization#wrapper-compilation).
 
 ## Supported Parameter Types
 
@@ -49,7 +59,7 @@ View initializer parameters are automatically bridged:
 | Enums (associated values) | `enum Action { case bold }` | Via opaque pointer (same ABI as non-frozen structs) |
 | Classes | Reference types | Via opaque pointer |
 | Structs | Non-frozen and frozen-with-memory structs | Via opaque pointer with `.pointee` reconstruction |
-| Binding<T> | `Binding<Bool>`, `Binding<Int>`, `Binding<MyCodableStruct>` | Primitive, String, raw-value enum, and `Optional<T>` inner types — plus `Binding<CodableStruct>` (a non-frozen, non-generic struct conforming to `Codable`, marshalled as JSON UTF-8 and decoded onto `@Published` state). Updates flow via `@Published` state |
+| Binding<T> | `Binding<Bool>`, `Binding<Int>`, `Binding<MyCodableStruct>` | Primitive, String, raw-value enum, and `Optional<T>` inner types. `Binding<CodableStruct>` (a non-frozen, non-generic struct conforming to `Codable`, marshalled as JSON UTF-8) is **initializer-only**. Modifier parameters admit `Binding` only when the inner type is a primitive, `String`, or raw-value enum. Updates flow via `@Published` state |
 | Array<T> | `[Int]`, `[MyEnum]` | Primitive and raw-value enum elements; passed as pointer + count |
 | Image | `SwiftUI.Image` | Bridged as String (SF Symbol name); wrapper constructs `Image(systemName:)` |
 | Optionals | `Optional<T>` for all above types | Fully supported |
@@ -72,10 +82,10 @@ The resolved type becomes a normal bridged parameter that the C# consumer provid
 | **Simple View** | Session + UIHostingController wrapper + Create/GetViewController/Free | `new MyViewSession(...); session.ViewController` | Full bridge if init params supported |
 | **Async factory / init chain** | 1–3 level constructor inference + Task + callback (cycle detection) | `await MyViewSession.CreateAsync(...)` | Template if inference fails or unsupported params |
 | **Stateful (updatable params)** | `UpdateXxx()` methods + `@Published` / ObservableObject | `session.UpdateCount(42);` re-renders SwiftUI | Closures/arrays not updatable (set-once at Create) |
-| **View modifiers** | Self-returning methods detected as chainable | `session.AnimationSpeed(2.0); session.Looping(...);` | Only primitives/String/enums; multi-param or closure modifiers → template |
+| **View modifiers** | Self-returning methods detected as chainable | `session.AnimationSpeed(2.0); session.Looping(...);` | Primitives, String, enums, and `Binding` of those same inners; `Binding<CodableStruct>` and multi-param / closure modifiers → template |
 | **Closures (0–4 params)** | Void/TypedClosure trampolines + [UnmanagedCallersOnly] where possible; Result<T,E> decomposed | `onTap: () => ..., onResult: r => ...` | >4 params or existential protocol args → template |
 | **Generic `<T: View>` + known constraints** | Placeholder synthesis (EmptyView) + constraint solving (Hashable→String, Numeric→Int, etc.) | Normal params; consumer supplies resolved C# type | Unknown constraints (Identifiable, custom PAT) → template |
-| **Binding<T>** | Primitives/String/raw-enum/Optional via @Published; `Binding<CodableStruct>` via JSON round-trip onto @Published state | `Binding<Bool>`, `Binding<MyCodableStruct>` etc. in init → updatable | `Binding<BoundType>` and non-Codable struct inners deferred |
+| **Binding<T>** | Primitives/String/raw-enum/Optional via @Published; `Binding<CodableStruct>` via JSON round-trip onto @Published state | Init: all of the above. Modifiers: Binding of primitive/String/enum only | `Binding<BoundType>` and non-Codable struct inners deferred; Codable-struct Binding is not a modifier |
 
 See BindingTests `SwiftUIBridge/*` tests + `Sources/SwiftBindingsTestLib/SwiftUI/*` for live examples of every row. Use `binding-report.json` (SwiftUIView vs. SwiftUIConstraint reasons) to diagnose why a particular View fell back.
 
@@ -115,7 +125,7 @@ session.Playing();              // Parameterless toggle
 session.AnimationSpeed(null);   // Reset modifier (nil = not applied)
 ```
 
-Supported modifier parameter types: primitives, `Bool`, `String`, and enums. Multi-param, closure-param, and generic-param modifiers are not yet supported.
+Supported modifier parameter types: primitives, `Bool`, `String`, enums, and `Binding` of those same inner kinds (a real two-way `Binding` over the session's `@Published` state — a toggle-style modifier is not a template fallback). `Binding<CodableStruct>` is initializer-only. Multi-param, closure-param, and generic-param modifiers are not yet supported.
 
 ## Async View Factories
 
@@ -140,7 +150,34 @@ var session = await ScannerViewSession.CreateAsync(
 var viewController = session.ViewController;
 ```
 
+A View that *computes* something can also hand the value back. The typed payload callback sits **next to** the scalar status callback rather than replacing it:
+
+```csharp
+var session = await CaptureViewSession.CreateAsync(
+    onResult: code => HandleStatus(code),
+    onResultPayload: (code, payload) => HandleCapture(payload),
+    preferFrontCamera: false   // pass Bools you care about explicitly — see below
+);
+```
+
+`Bool` parameters no longer invent `= true`. A default is emitted only when the **hand-declared async-pattern registry** supplies one for that parameter (the generator cannot read Swift initializer defaults from the ABI). Regenerating can change a generated default with no compile error. If you were relying on a `true` the pattern does not declare, pass the value explicitly. BlinkIDUX `preferFrontCamera` is the shipped example — it now defaults to `false` (rear camera), matching the library.
+
 The async inference analyzes constructor chains up to 3 levels deep with cycle detection, including cross-module type resolution.
+
+### Nested views
+
+A View nested inside another type is bridged under a path-qualified identifier when the leaf name is not unique in the module (`OuterA.ContentView` → C# `OuterAContentViewSession`; the Swift session class is `SBW_{Module}_OuterAContentView_Session`). If two Views still share that identifier after qualification, the **first** in ABI order keeps it and the rest are dropped with a `DuplicateBridgeIdentifier` row in the report. Bridge-hints stay leaf-keyed, so a hint for `ContentView` applies to every View with that leaf.
+
+### Constructing Color and Font
+
+`SwiftUI.Color` and `SwiftUI.Font` can be built from managed code — their Swift initializers have no C-callable symbol, so 0.18.x could name either type but never make one.
+
+```csharp
+var red = SwiftUI.Color.Create(1.0, 0.0, 0.0);
+var title = SwiftUI.Font.System(17.0, SwiftUI.Font.Weight.Semibold, SwiftUI.Font.Design.Default);
+```
+
+Both `Color.Create` and `Font.System` throw `PlatformNotSupportedException` on Mac Catalyst (the shims are not exported in the macabi slice). `Text` was already constructible (and lives in the `SwiftUI` namespace since 0.18.0).
 
 ## Bridge Hints
 

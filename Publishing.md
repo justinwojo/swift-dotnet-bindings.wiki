@@ -1,6 +1,6 @@
 # Publishing
 
-This guide covers packaging Swift binding projects into NuGet packages and publishing them for consumption.
+This guide covers packaging **your** Swift binding projects into NuGet packages and publishing them for consumption. The Swift Bindings SDK / Runtime / Templates packages themselves are released from the generator repo (`release/sdk-X.Y.Z` branches, `nuke pack`, then `dotnet nuget push`) — that pipeline is not this page.
 
 ## Package Contents
 
@@ -16,7 +16,12 @@ When you run `dotnet pack` on a binding project, the SDK produces a `.nupkg` con
 | Module database | `buildTransitive/net10.0-ios26.2/MyLibraryDatabase.xml` | Cross-module type resolution for downstream binding projects |
 | Consumer .targets | `buildTransitive/net10.0-ios26.2/MyLibrary.Swift.iOS.targets` | Injects `NativeReference` items so consumers get native frameworks automatically |
 
-The `runtimes/` RID varies by platform: `ios-arm64`, `osx-arm64`, `tvos-arm64`, or `maccatalyst-arm64`.
+There is **one** `runtimes/` RID per platform — `ios-arm64`, `osx-arm64`, `tvos-arm64`, or `maccatalyst-arm64`. An `x86_64` consumer (`iossimulator-x64`, `osx-x64`, …) is served from that same tree: when the source xcframework includes an `x86_64` slice, the wrapper in that folder is a fat `arm64+x86_64` binary. The pack never creates `runtimes/iossimulator-x64` (or the other x64 RID folders).
+
+Two pack shapes differ from the table above:
+
+- **Static source + wrapper.** If the source library is a static archive *and* a wrapper was produced, the source xcframework is **dropped** from the nupkg (the wrapper is the sole native carrier) so the ObjC runtime does not register the same class twice.
+- **Pure Objective-C.** The native bits ship as `lib/<tfm>/{Assembly}.resources[.zip]`. There is no `runtimes/` tree and no `buildTransitive` consumer `.targets` (`SWIFTBIND074` if that sidecar is missing).
 
 ---
 
@@ -100,21 +105,22 @@ Install the platform workload (`dotnet workload install ios`) or use a versioned
 
 ### SWIFTBIND040 — Dependency metadata
 
-If the project uses `<SwiftFrameworkDependency>` items without `PackageId` or `PackageVersion` metadata, the package won't declare NuGet dependencies for consumers:
+Every `<SwiftFrameworkDependency>` needs `PackageId` **and** `PackageVersion`. Missing either is a **pack-time error**, not a warning:
 
 ```
-warning SWIFTBIND040: SwiftFrameworkDependency 'Dep.xcframework' is missing PackageId or PackageVersion metadata.
+error SWIFTBIND040: SwiftFrameworkDependency 'Dep.xcframework' is missing PackageId or PackageVersion metadata.
 ```
 
-For dependencies that are published as their own NuGet package, add the metadata:
+That metadata identifies the NuGet package that owns the xcframework. It does **not** inject a `<PackageReference>` — add the matching one yourself (or a `<ProjectReference>` for a sibling) so restore actually pulls the dependency. See `SWIFTBIND081` if you set the metadata and still get `CS0246` on a generated type.
 
 ```xml
 <SwiftFrameworkDependency Include="../Dep.xcframework"
                           PackageId="Dep.Swift.iOS"
                           PackageVersion="1.0.0" />
+<PackageReference Include="Dep.Swift.iOS" Version="1.0.0" />
 ```
 
-For internal dependencies (ObjC-only helpers, non-public frameworks) that won't be published as separate NuGet packages, omitting `PackageId`/`PackageVersion` is intentional — the warning is expected. Consumers of your package will need to add a `<NativeReference>` for the internal framework manually. See [Multi-Framework Libraries — Internal vs Public Dependencies](Multi-Framework-Libraries#internal-vs-public-dependencies) for details.
+For an internal framework you do not publish as its own NuGet, **remove the SFD before pack** (or give it a package). There is no "omit the metadata and suppress a warning" path. Consumers then add a `<NativeReference>` for that xcframework. See [Multi-Framework Libraries — Internal vs Public Dependencies](Multi-Framework-Libraries#internal-vs-public-dependencies).
 
 ---
 

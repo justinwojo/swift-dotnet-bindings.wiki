@@ -10,7 +10,7 @@
 | **Enums** | C# `enum` (simple/raw-value) or class (payload) | Simple and raw-value enums (Int and frozen String) project as C# `enum` value types. String raw-value enums get `ToRawValue`/`FromRawValue` extension helpers. Enums with associated values project as C# classes with static factory methods. |
 | **Protocols** | C# interface + proxy class | Interface for calling Swift, proxy class for implementing from C#. Inheritance hierarchies preserved (C# interfaces inherit from parent protocol interfaces). |
 | **Generics** | Bound generics | `Array<Int>`, `Optional<String>`, generic classes/enums. Unbound type parameters in properties/methods/constructors. |
-| **Actors** | C# class | `@MainActor`-isolated members emitted as synchronous C# APIs (consumer manages thread affinity). Custom actors and custom global actors are bound: `nonisolated` constructors project as regular constructors, isolated constructors project as async factory methods, and non-init members (properties, methods) on resolvable actor types are emitted via `CallConvSwift`. Isolation is not enforced at the C# boundary. |
+| **Actors** | C# class | `@MainActor`-isolated members emit as **synchronous** C# APIs (you manage thread affinity). Custom `actor` types and custom global-actor-isolated members hop to the actor's executor through the async `@_cdecl` pipeline and surface as `Task` / `Task<T>` (`IncrementAsync()`). `nonisolated` constructors project as regular constructors; isolated constructors project as async factories. Isolation is not enforced at the C# boundary. |
 | **Existential containers** | `any Protocol` → interface | Protocol composition types supported. Concrete types can be boxed into existentials via `IExistentialBoxable` — including a **resilient (non-`@frozen`) struct**, whose payload the runtime has to box out of line, passed as a constructor argument. That shape is exercised by the runtime tests on both Mono (Simulator) and NativeAOT (device). Existentials are also carried **inside generic containers** in both directions — `Array<any Protocol>`, `Dictionary<String, any Protocol>`, and containers of containers — as parameters, returns, stored properties, subscript results, and protocol requirements that Swift dispatches back into a C# implementation. An `any Protocol` whose protocol is declared in a **sibling binding** resolves to that module's interface rather than degrading to `object`. The exception is an existential of an `@objc` protocol — see [Known Limitations](Known-Limitations#objc-protocol-existentials-outside-plain-positions). |
 | **KeyPaths** | `AnyKeyPath` / `PartialKeyPath<T>` / `KeyPath<T,V>` / `WritableKeyPath<T,V>` / `ReferenceWritableKeyPath<T,V>` | Swift's five-class KeyPath hierarchy projects as a matching C# class hierarchy. KeyPath values returned from or passed to Swift round-trip through an opaque handle. See [KeyPaths](#keypaths) for the C#-origination limitation. |
 | **SIMD vectors** | C# struct | `SIMD2`/`SIMD3`/`SIMD4`/… and the `simd_*` typealiases project as blittable structs and round-trip as values and inside containers. |
@@ -22,11 +22,11 @@
 |---------------|---------------|-------|
 | **Methods** | Instance and static methods | Naming follows C# conventions (verb prefix for actions). |
 | **Properties** | C# properties | Getters and setters. Witness dispatch for protocol properties. |
-| **Constructors** | C# constructors | Including failable `init?` → `TryCreate()` factory method. |
+| **Constructors** | C# constructors | Including failable `init?` → `TryCreate()` factory method. A root, non-failable, non-generic class initializer whose only unusual argument is a *sync* nested closure binds as a real constructor. Other closure-taking initializers are still dropped — see [Known Limitations](Known-Limitations#unsupported-swift-patterns). |
 | **Async methods** | `Task<T>` / `Task` | Via Swift wrapper generation with `@_cdecl` callback. Plain `throws` and `async throws` surface as `SwiftException<TError>` carrying the original Swift error type. |
 | **AsyncSequence / AsyncThrowingStream** | `IAsyncEnumerable<T>` | Swift `AsyncSequence`-typed properties and returns lower to `IAsyncEnumerable<T>` — `await foreach` works directly. A throwing `AsyncThrowingStream<T>` surfaces Swift errors at the `await foreach`, and disposing the C# enumerator early task-cancels the suspended Swift producer and frees its context handle. |
 | **Sendable** | Surfaced as metadata | Swift `Sendable` conformance is preserved as binding metadata. |
-| **Operators** | C# operator overloads | Arithmetic (`+` `-` `*` `/` `%`), comparison (`==` `!=` `<` `>` `<=` `>=`), bitwise (`&` `|` `^` `<<` `>>`), unary (`!` `~`). Automatic pair synthesis for `==`/`!=`, `<`/`>`, `<=`/`>=`. Operands and results may be value types, classes, enums, or bridged types such as `String`. |
+| **Operators** | C# operator overloads | Arithmetic (`+` `-` `*` `/` `%`), comparison (`==` `!=` `<` `>` `<=` `>=`), bitwise (`&` `|` `^` `<<` `>>`), unary (`!` `~`). Automatic pair synthesis for `==`/`!=`, `<`/`>`, `<=`/`>=`. **`OptionSet` types** also get `|` `&` `^` `~` and membership when the type actually emitted `RawValue` plus `init(rawValue:)` over an integral raw type — generic OptionSets are declined. An operator declared on a **class** compiles but does not round-trip at runtime — see [How Bindings Map — Operators](How-Bindings-Map#operators). |
 | **Subscripts** | C# indexers (`this[key]`) | |
 | **Inout parameters** | `ref` parameters | Includes `inout` protocol requirements — `ref` flows across the interface, the proxy stubs, and the reverse-dispatch receivers. |
 | **Deprecation** | `[Obsolete]` attribute | Swift `@available(*, deprecated)` types and members emit C# `[Obsolete("...")]`. |
@@ -49,16 +49,18 @@ Method signatures are automatically converted to idiomatic C# types:
 | `URL` | `NSUrl` | Foundation type (via Apple type remapping) |
 | `Date` | `DateTimeOffset` | .NET date type |
 | `UUID` | `Guid` | .NET GUID |
-| `Set<T>` | `IReadOnlySet<T>` (return/getter) / `IEnumerable<T>` (param/setter) | Analogous to Array via `SetProjection` |
-| `Dictionary<K,V>` | `IReadOnlyDictionary<K,V>` (return/getter) / `IEnumerable<KeyValuePair<K,V>>` (param/setter) | Via `DictionaryProjection` |
+| `Set<T>` | `IReadOnlySet<T>` (both directions) | Uniqueness is part of the C# type — passing a `List<T>` would silently dedupe in the wrapper. Convert with `.ToHashSet()` if you have an `IEnumerable<T>`. |
+| `Dictionary<K,V>` | `IReadOnlyDictionary<K,V>` (return/getter) / `IDictionary<K,V>` (param/setter) | A returned dictionary cannot be handed straight to a dictionary parameter (`IReadOnlyDictionary` is not an `IDictionary`). Copy into a `Dictionary<K,V>` first. |
 | `Data` | `byte[]` | Foundation binary data |
-| `Decimal` | `decimal` | Foundation decimal type |
+| `Decimal` | `Foundation.NSDecimalNumber` | Swift `Decimal` is an ObjC-bridged value type, same pattern as `URL` → `NSUrl`. Not BCL `decimal`. |
 | `UnsafePointer<T>`, `OpaquePointer` | `IntPtr` | All Swift pointer types |
 | `UnsafeMutableRawBufferPointer`, `UnsafeRawBufferPointer` | `Span<byte>` / `ReadOnlySpan<byte>` | Buffer pointers project as spans for direct, allocation-free byte access |
 
-> Both properties (via `PropertyHandler` + projection with `IsParameter=false`) and methods use idiomatic C# types. Marshalling (`SwiftString` ↔ `string`, `SwiftArray<T>` ↔ `IReadOnlyList<T>`) lives in the getter/setter/method bodies (see `WrapperEmitter.cs`, `TypeConversionHandler`). Setter params and method `in` params use the `IEnumerable<T>` / param shapes.
+> Both properties (via `PropertyHandler` + projection with `IsParameter=false`) and methods use idiomatic C# types. Marshalling (`SwiftString` ↔ `string`, `SwiftArray<T>` ↔ `IReadOnlyList<T>`) lives in the getter/setter/method bodies. Array setters and method `in` params use the `IEnumerable<T>` shape; `Set<T>` stays `IReadOnlySet<T>` in both directions; `Dictionary<K,V>` uses `IDictionary<K,V>` on the way in.
 
 ## Convenience Overloads
+
+When two Swift members would collapse onto one C# name, they are renamed from their argument labels and then their parameter types — never `Foo2`. Overloads that nothing distinguishes are refused. The rules, including the case-only `url` / `URL` → `Url` / `Url2` carve-out, are in [How Bindings Map — How names are chosen](How-Bindings-Map#how-names-are-chosen).
 
 Alongside the faithful projection of a member, the generator adds overloads that make the common call sites read naturally in C#. These are **additive** — the faithful primary overload is still emitted alongside them.
 
@@ -152,8 +154,8 @@ obj.OnComplete((count, success) => {
 - **`@escaping` closures with primitive, frozen struct, class, String, and complex enum args** — Cdecl expansion via `@_cdecl` wrappers
 - **Non-primitive return types** — closures returning `String`, `Optional<String>`, arrays, and class instances via indirect return buffer
 - **Synchronous throwing closures** — callback-based bridging
-- **`async throws` closure parameters** — 0–4 args returning a blittable primitive or `String`, plus a zero-arg `Foundation.Data` return, bridged through a `CheckedThrowingContinuation` on the Swift side. C# exceptions surface as `SwiftBindingsBridgeError` on the Swift side.
-- **`async` (non-throwing) closure parameters** — 0–4 args returning a blittable primitive; C# exceptions terminate the process via `Environment.FailFast` (matches Swift's no-error contract). A non-throwing `async` closure returning **`Void`** is *not* in this set — see below.
+- **`async throws` closure parameters** — 0–4 args returning a blittable primitive or `String`, plus a zero-arg `Foundation.Data` return, bridged through a `CheckedThrowingContinuation` on the Swift side. C# exceptions surface as `SwiftBindingsBridgeError` on the Swift side. The **carrying member** must itself be `async` and `@_cdecl`-wrapped — a sync method with an async closure parameter is not in this set.
+- **`async` (non-throwing) closure parameters** — 0–4 args returning a blittable primitive; C# exceptions terminate the process via `Environment.FailFast` (matches Swift's no-error contract). A non-throwing `async` closure returning **`Void`** is *not* in this set — see below. Same carrier-must-be-async rule.
 
 Async closure shapes outside those two sets are **not silently degraded to synchronous dispatch**. Where the rest of the member is bindable, it still appears on the surface, with the closure parameter projected as `object?`, an `[Obsolete]` marker carrying diagnostic **`SB0005`**, and a body that throws `NotSupportedException` — so you see the API exists and is not yet bridgeable, at compile time, instead of finding out at runtime. Where the member isn't otherwise bindable it is skipped as usual. A closure nested inside a collection (`[(Int) -> Void]`, `Set`, `Dictionary`) is skipped outright with reason `UnsupportedClosure` — a collection of closures has no sound marshalling path.
 
@@ -166,7 +168,7 @@ Swift tuples project to C# `ValueTuple` with named elements preserved, up to 7 e
 | **Return** from a method | The widest set — scalars, `String`, classes, structs (frozen and non-frozen), enums, and supported protocol existentials. Not nested tuples, not closures. |
 | **Method / constructor parameter** | Blittable scalars (`Int`, the sized integer types, `Float`, `Double`, `Bool`, `CGFloat`), `String`, pure Swift **classes**, and **composition** existentials (`any A & B`). |
 | **Subscript** index or return | Blittable scalars only — not even `String`. |
-| **Property** type | Not bound. A tuple-typed property is always skipped. |
+| **Property** type | A **bare** tuple-typed property is still skipped (`UnsupportedType` — there is no type record for a `TupleTypeSpec`). What binds is a tuple **inside a resolvable generic wrapper**, e.g. `Optional<(Int, Int)>`. Nested tuples, closures, and `Any` elements skip the whole property. |
 
 An element outside its position's set makes the whole member skip with `UnsupportedSignature` and a reason naming the element, rather than emitting a member that can't work. The parameter and subscript boundaries are narrower than they were in earlier releases: a frozen non-primitive struct element (`Foundation.Data`, a custom `@frozen` struct) in a tuple *parameter*, and any non-scalar element in a *subscript* tuple, used to be emitted — and either failed to compile in the consumer's project or mismatched the ABI at call time. Those members are now honestly absent from the binding and listed in the skip report. If you need one, the workaround is a small Swift shim that flattens the tuple into separate parameters.
 
@@ -243,7 +245,7 @@ The generator auto-detects pure ObjC frameworks and runs the ObjC pipeline, emit
 | **[DesignatedInitializer]** | Detected from `NS_DESIGNATED_INITIALIZER` |
 | **[DisableDefaultCtor]** | Detected from `NS_UNAVAILABLE` and `__attribute__((unavailable))` |
 | **Struct layout safety** | Bitfields and anonymous unions detected and skipped with diagnostics |
-| **NS_SWIFT_NAME** | Captured as metadata (not auto-applied — avoids Swift/C# naming divergence) |
+| **NS_SWIFT_NAME / Swift-import names** | Types the Swift half actually references are emitted under the name Swift imports them under (`FBSDKAccessToken` → `AccessToken`). A type no Swift member mentions keeps its raw Objective-C name. See [How Bindings Map — Objective-C bindings](How-Bindings-Map#objective-c-bindings). |
 | **NS_REFINED_FOR_SWIFT** | Captured as metadata |
 | **Diagnostic report** | Skipped symbols documented with structured reasons |
 
@@ -258,7 +260,7 @@ The generator auto-detects pure ObjC frameworks and runs the ObjC pipeline, emit
 
 ## Real-World Coverage
 
-The generator produces 0 errors across a broad suite of production libraries — Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, the full Stripe family, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the Firebase/Google SDK family, SDWebImage, CocoaLumberjack, MBProgressHUD, Quick (mixed ObjC+Swift), and more. This includes Swift enums with closure/function-payload cases (e.g. Alamofire's `URLEncoding.ArrayEncoding`), RealityKit/RealityFoundation `simd` types, and mixed ObjC+Swift frameworks that reference unbindable ObjC types — the emitter drops the unbindable declarations to a fixpoint so the rest of the binding still compiles. Both the source xcframeworks and the generated Swift wrapper xcframeworks compile cleanly across the suite.
+The generator produces a compiling binding — full or partial — across a broad suite of production libraries — Nuke, Alamofire, Kingfisher, CryptoSwift, Lottie, BlinkID, GRDB, RxSwift, the full Stripe family, Mappedin, Mixpanel, Realm (ObjC), Stripe3DS2 (ObjC), the Firebase/Google SDK family, SDWebImage, CocoaLumberjack, MBProgressHUD, Quick (mixed ObjC+Swift), and more. Unsupported corners are withdrawn and recorded, not left to fail in your build. See [Known Limitations](Known-Limitations). This includes Swift enums with closure/function-payload cases (e.g. Alamofire's `URLEncoding.ArrayEncoding`), RealityKit/RealityFoundation `simd` types, and mixed ObjC+Swift frameworks that reference unbindable ObjC types — the emitter drops the unbindable declarations to a fixpoint so the rest of the binding still compiles. Both the source xcframeworks and the generated Swift wrapper xcframeworks compile cleanly across the suite.
 
 In addition, a growing set of **Apple system frameworks** bind end-to-end on every platform Apple ships them on (iOS, macOS, Mac Catalyst, tvOS where applicable) — StoreKit 2, CryptoKit, MusicKit, WeatherKit, RoomPlan, WorkoutKit, TipKit, LiveCommunicationKit, FamilyControls, Translation, ProximityReader, RealityKit, RealityFoundation, Matter, MatterSupport, and ActivityKit (Live Activities, iOS). Pre-built NuGet packages ship as `SwiftBindings.Apple.{Framework}` — see [Apple Frameworks](Apple-Frameworks). Supporting these are Foundation conveniences carried by the shared `SwiftBindings.Apple` supplement: `AttributedString` / `LanguageIdentifier` value types (UTF-8 byte-buffer ABI) and key-value observing — Swift `@objc dynamic` properties get generated `Observe{Property}(…)` helpers that bridge KVO change notifications to C# callbacks.
 

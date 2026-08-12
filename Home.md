@@ -38,7 +38,7 @@ No manual wrappers. This is generated C# calling Swift directly.
 
 ## What It Handles
 
-The generator covers the full breadth of Swift's type system:
+The generator covers the Swift type system a .NET app actually calls:
 
 - Classes with ARC, structs (frozen and non-frozen), enums with associated values
 - Protocols with interface generation, proxy classes, and witness table dispatch
@@ -58,10 +58,10 @@ This project is a fork of Microsoft's [`dotnet/runtimelab` (feature/swift-bindin
 
 ## Next Steps
 
-- **[Getting Started](Getting-Started)** — Install the tools and create your first binding in 5 minutes
+- **[Getting Started](Getting-Started)** — Install the tools and bind your own library
+- **[Upgrading](Upgrading)** — Already on 0.18 or earlier? 0.19.0 renames overloads and Objective-C types
 - **[Supported Features](Supported-Features)** — What Swift features are covered
 - **[How Bindings Map](How-Bindings-Map)** — Side-by-side Swift → C# examples
-- **[Architecture](Architecture)** — How the generator works under the hood
 - **[FAQ](FAQ)** — Common questions, gotchas, and platform notes
 
 ## Pre-Built Packages

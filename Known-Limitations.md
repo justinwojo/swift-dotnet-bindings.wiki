@@ -14,7 +14,7 @@ The generator has been validated against a broad suite of real-world Swift and O
 
 ## CPU Architectures (Apple Silicon and Intel x86_64)
 
-The toolchain supports both `arm64` (Apple Silicon) and `x86_64` (Intel) across four `x86_64` runtime identifiers: `osx-x64` (Intel Macs — runs natively on CoreCLR on Intel hardware, and under Rosetta on an Apple Silicon host, which is how it's validated end-to-end), `maccatalyst-x64`, `iossimulator-x64`, and `tvossimulator-x64`. The native thunk emitter produces SysV AMD64 thunks alongside the ARM64 ones, and six stdlib generic-collection mutating operations route through clang `swiftcall` C wrappers because their `CallConvSwift` signatures aren't blittable through .NET on x64.
+The toolchain supports both `arm64` (Apple Silicon) and `x86_64` (Intel) across four `x86_64` runtime identifiers: `osx-x64` (Intel Macs — runs natively on CoreCLR on Intel hardware, and under Rosetta on an Apple Silicon host, which is how it's validated end-to-end), `maccatalyst-x64`, `iossimulator-x64`, and `tvossimulator-x64`. The native thunk emitter produces SysV AMD64 thunks alongside the ARM64 ones (x64 declines some register-spilling shapes that ARM64 can thunk, and those fall back to `@_cdecl`). Separately, six stdlib generic-collection mutating operations always route through clang `swiftcall` C wrappers — on **every** architecture, including arm64 — because the Mac Catalyst-x64 Mono trampoline corrupts `self` on the `sret` + intermediate integer args + `SwiftSelf` shape. The same managed call passes on macOS-x64 CoreCLR and on arm64; the wrappers exist so Mono never sees that CallConvSwift shape.
 
 **Which packages actually ship an `x86_64` slice:**
 
@@ -37,11 +37,11 @@ If your library wasn't built this way, the generator will either produce no type
 
 ## Calling Convention Architecture
 
-The generator routes each P/Invoke through one of three mechanisms, tried in priority order: native ARM64 thunks, @_cdecl Swift wrappers, or direct `CallConvSwift` as a last resort.
+The generator routes each P/Invoke through one of three mechanisms, tried in priority order: native thunks (ARM64 and SysV AMD64), @_cdecl Swift wrappers, or direct `CallConvSwift` as a last resort.
 
-### Native ARM64 Thunks (tried first)
+### Native Thunks (tried first)
 
-For synchronous, non-generic methods with blittable signatures, the generator emits ARM64 assembly thunks — tiny bridging functions that translate from `CallConvCdecl` to the Swift calling convention at the register level. These are compiled into the wrapper xcframework and require no Swift compiler involvement.
+For synchronous, non-generic methods with blittable signatures, the generator emits assembly thunks — tiny bridging functions that translate from `CallConvCdecl` to the Swift calling convention at the register level. ARM64 and SysV AMD64 both ship; x64 coverage is not 1:1 with ARM64 (register-spilling shapes decline and fall back to `@_cdecl`). These are compiled into the wrapper xcframework and require no Swift compiler involvement.
 
 Thunks are ineligible for: async methods, generics, closures, inout parameters, non-frozen struct accessors, typed throws, and methods with types that can't be lowered to registers.
 
@@ -111,7 +111,7 @@ These Swift language features cannot currently be represented in the generated b
 | **8+ element tuples** | C# `ValueTuple` nesting complexity | Restructure the API |
 | **Async closure parameters (wider shapes)** | The async-closure bridge supports **throwing** 0–4 args returning a blittable primitive or `String`, plus a zero-arg `Foundation.Data` return; and **non-throwing** 0–4 args returning a blittable primitive. Everything else — argument-bearing or non-throwing `Data` returns, non-throwing `async -> Void`, and returns of classes, optionals, or structs — is outside the bridge. Rather than degrade to synchronous dispatch, these now surface as a **visible-but-uninvokable member**: the closure parameter projects as `object?`, the member carries `[Obsolete]` with diagnostic `SB0005`, and calling it throws `NotSupportedException`. | Use one of the supported shapes; for unsupported shapes, expose the Swift API as a non-async callback or refactor to a primitive return. The `SB0005` marker tells you at compile time which members are affected. |
 | **Closures nested inside a collection** | A parameter, return, or property whose type puts a closure under `Array`, `Set`, or `Dictionary` (e.g. `[(Int) -> Void]`) has no sound marshalling path — the wire carrier would be an illegal generic argument, and the runtime cannot rebuild a C# delegate from a collection element. The member is skipped with reason `UnsupportedClosure`. | Pass the closures as separate parameters, or wrap each in a Swift type that the collection can carry. |
-| **Constructors taking a `@convention(c)` or `async -> Void` closure** | These initializer shapes can't be marshalled correctly, so rather than emitting a wrapper that fails to compile or crashes at the call site, the generator **drops the constructor** at generation time and records the reason in `binding-report.json`. | Construct the object through another initializer or factory, or wrap the Swift API in a companion shim that takes a supported closure shape. |
+| **Most constructors taking a closure** | Failable, throwing, async, struct, and enum initializers whose argument is a closure, `@convention(c)` closures, `async -> Void` closures, and every `MethodClosureBridge` constructor are **dropped** at generation time and recorded in `binding-report.json`. **One carve-out:** a root, non-failable, non-generic, non-ObjC-rooted, non-isolated **class** initializer with no defaulted parameters and *sync* nested closures binds as a real C# constructor. | Use the recovered class initializer when it applies. Otherwise construct through another initializer or factory, or wrap the Swift API in a companion shim that takes a supported closure shape. |
 | **Deep SwiftUI state** | `@State`/`@Binding`/`@Environment` don't map to C# | Use the bridge for presentation only |
 | **Swift variadic parameter packs** (`each T`) | No C# equivalent | Permanent. Affects a handful of WeatherKit query overloads — use the array-shaped overload instead. |
 | **Result-builder DSLs marked `@_alwaysEmitIntoClient`** | No binary symbol exists to bind against | Permanent. Affects a small number of TipKit DSL items (`@RuleBuilder`, etc.); the rest of TipKit is bound. |
@@ -224,6 +224,16 @@ See [Ownership](Ownership) for the full set of boundary ownership rules.
 
 ---
 
+## Reverse-dispatch-inert protocols (`SB0010`)
+
+A Swift protocol you implement from C# is only useful if Swift can call back into your implementation. When every requirement falls out of reverse dispatch — all skipped, or all `@objc optional` with nothing left to fill — the generated interface's vtable has **zero slots**. Implementing `: ISomeDelegate` compiles, and Swift never calls you.
+
+0.19.0 marks that interface `[Obsolete(DiagnosticId = "SB0010")]` and does not register it for reverse dispatch. Partially-dispatchable protocols are untouched.
+
+A known hole: an all-`@objc optional` protocol can still register an empty table with **no** `SB0010`, because the check keys off "all requirements were skipped" and an `@objc optional` requirement counts as present. If you implement an interface, get no warning, and never see a callback, this is the likely cause — poll the Swift type instead. See [Troubleshooting — Binding Diagnostic IDs](Troubleshooting#binding-diagnostic-ids).
+
+---
+
 ## Writing to a Swift struct through a property
 
 A Swift struct is a value type, and a generated property that returns one hands back a **copy**. Writing to a member of that copy therefore updates the copy, and the copy is discarded at the end of the statement — the original is unchanged. This is the same shape as C#'s own "cannot modify the return value of a property" rule, except that the generated struct projects as a class, so the compiler has no reason to object and the write is simply lost.
@@ -266,7 +276,7 @@ These are explicitly out of scope to maintain focus:
 
 | Non-Goal | Rationale |
 |----------|-----------|
-| **C# → Swift bindings** | Reverse direction (calling C# from Swift) is a separate problem |
+| **C# → Swift bindings** | Generating Swift that calls an arbitrary C# library is a separate problem. **Implementing a Swift protocol from C#** (reverse dispatch) is supported and has shipped for years — see [Supported Features](Supported-Features#protocol-support). |
 | **Windows/Linux support** | Apple platforms only — these are Apple-specific frameworks |
 | **Objective-C improvements** | ObjC pipeline handles pure ObjC frameworks; remaining gaps (category protocol conformance, category instance properties) are MAUI bgen platform limitations |
 | **Deep SwiftUI state management** | `@State`/`@Binding`/`@Environment` semantics don't map to C#; the auto-generated bridge covers View instantiation |
