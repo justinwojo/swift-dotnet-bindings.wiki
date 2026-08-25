@@ -74,6 +74,12 @@ Then rebuild the app. If the binding author regenerated on 0.19.0, **your call s
 
 ---
 
+## What 0.19.1 changes
+
+A runtime-only patch. **macOS and Mac Catalyst apps** now get every embedded framework rewritten to the versioned bundle layout before signing, which is what Mac App Store validation expects (it rejected the previous shallow layout with ITMS-90291 / ITMS-90292). Nothing changes for iOS or tvOS, nothing changes in generated code, and binding packages do not need to be re-published — update `SwiftBindings.Runtime` in the app and rebuild. Details: [Publishing](Publishing#macos-and-mac-catalyst-embedded-frameworks-are-rewritten-to-the-versioned-layout); opt-out: [Customization](Customization#swiftbindingsdeepenmacframeworks).
+
+---
+
 ## What 0.19.0 changes
 
 0.19.0 gets more of a library into C# — conformances, callback-taking initializers, OptionSet operators, Objective-C constants that used to return `null`. Whatever still cannot bind is declined and reported instead of taking the whole wrapper down. The cost is two source-breaking rename waves and one silent behavior change.

@@ -383,6 +383,32 @@ When set on a project reference or via `AdditionalProperties` in test orchestrat
 
 See [Ownership](Ownership) and the closure lifetime tests for the exact hooks that depend on the native deinit.
 
+### `SwiftBindingsDeepenMacFrameworks`
+
+*Runtime 0.19.1+.* Controls the step that rewrites every framework embedded in a **macOS or Mac Catalyst** app bundle from the shallow (iOS) layout to the versioned layout Mac App Store validation expects, before the bundle is signed. Background: [Publishing — macOS and Mac Catalyst](Publishing#macos-and-mac-catalyst-embedded-frameworks-are-rewritten-to-the-versioned-layout).
+
+- **Default (`true`)**: Every framework under `Contents/Frameworks/` — the runtime, Apple supplements, binding wrappers, and any vendor framework the build embedded — is converted. Idempotent; already-versioned frameworks are left as they are.
+- **Set to `false`**: The step is skipped entirely and the `SWIFTBIND082` sentinel is silenced. Your frameworks keep whatever shape they arrived in.
+
+The step is independent of `IncludeSwiftBindingsRuntimeNative`: that property decides whether the runtime contributes its *own* framework, while this one acts on whatever the bundle ended up containing. It has no effect on iOS / tvOS targets, and it requires a Mac build host — a Windows-driven remote-Mac build does not run it.
+
+```xml
+<PropertyGroup>
+  <SwiftBindingsDeepenMacFrameworks>false</SwiftBindingsDeepenMacFrameworks>
+</PropertyGroup>
+```
+
+**When to use `false`** (rare): you post-process the app bundle yourself and want to own the framework layout, or you are diagnosing a signing problem and need to rule the rewrite in or out.
+
+To leave a single framework alone while converting the rest, use the item instead of the switch:
+
+```xml
+<ItemGroup>
+  <!-- Bundle name; the .framework suffix is optional -->
+  <SwiftBindingsMacFrameworkAnatomyExclude Include="Foo" />
+</ItemGroup>
+```
+
 ---
 
 ## Next Steps

@@ -429,6 +429,18 @@ A binding-based app could be rejected at submission with `ITMS-90426` (also seen
 
 **Fix:** Update to `SwiftBindings.Runtime` 0.15.0 or later. The native runtime now ships as a signed `SwiftBindingsRuntime.xcframework`, which the .NET Apple workload embeds and re-signs as `Frameworks/SwiftBindingsRuntime.framework` through a single `NativeReference` — so a submitted `.ipa` carries a properly signed framework and no loose dylib. A stable-ABI, min-iOS-15 app links the OS-resident Swift in `/usr/lib/swift` and needs no top-level `SwiftSupport/` folder. See [Publishing](Publishing#app-store-submission-and-native-packaging) for the full packaging story.
 
+### App Store: malformed framework bundle on macOS / Mac Catalyst (ITMS-90291 / ITMS-90292)
+
+A **macOS or Mac Catalyst** app was rejected at upload with `ITMS-90291` / `ITMS-90292` ("Malformed Framework") naming a framework under `Contents/Frameworks/` — `SwiftBindingsRuntime.framework`, an Apple supplement, or a binding's wrapper. The framework was in the shallow layout that is required on iOS but that Mac App Store validation rejects; on the Mac side Apple wants the versioned `Versions/A/…` layout with symlinks at the root. The app itself ran fine, because dyld accepts either shape.
+
+**Fix:** Update `SwiftBindings.Runtime` to **0.19.1 or later** in the *app* and rebuild. The runtime now rewrites every embedded framework to the versioned layout before the bundle is signed. Binding packages do not need to be re-published — the step arrives through the runtime dependency they already carry. If your app pins the runtime version explicitly, raise the pin; if not, `dotnet restore --force-evaluate` after updating the binding package is enough. Do **not** hand-repair the frameworks in the built `.app` — editing a sealed bundle invalidates its signature. See [Publishing](Publishing#macos-and-mac-catalyst-embedded-frameworks-are-rewritten-to-the-versioned-layout).
+
+### `SWIFTBIND082`: Mac framework-anatomy step did not run
+
+The build embedded frameworks into a macOS / Mac Catalyst app bundle, but the step that rewrites them to the versioned layout never ran, so the bundle may still carry the shallow shape the store rejects. The step anchors to the .NET Apple workload's `_PostProcessAppBundle` and `Codesign` targets; the error means those anchors did not resolve in this build — most likely a newer workload renamed them.
+
+**Fix:** Check that `SwiftBindings.Runtime` (or the SDK, for apps that disable the implicit runtime reference) is current, then [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with your .NET SDK and workload versions. Setting `SwiftBindingsDeepenMacFrameworks=false` silences the error but ships the wrong anatomy; use it only to unblock a local build that will not be submitted. See [Customization — `SwiftBindingsDeepenMacFrameworks`](Customization#swiftbindingsdeepenmacframeworks).
+
 ---
 
 ## Debugging Generated Bindings

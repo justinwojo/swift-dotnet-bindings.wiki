@@ -313,6 +313,18 @@ If you previously worked around the rejection by hand-adding a `SwiftSupport/` f
 
 > Hitting ITMS-90426 today? See [Troubleshooting — App Store: "The SwiftSupport folder is missing"](Troubleshooting#app-store-the-swiftsupport-folder-is-missing-itms-90426).
 
+### macOS and Mac Catalyst: embedded frameworks are rewritten to the versioned layout
+
+Apple expects the *opposite* bundle shape on either side of the platform line. An iOS or tvOS framework must be **shallow** — the binary and `Info.plist` at the bundle root. A macOS or Mac Catalyst framework must be **versioned**: a root holding only `Versions/` plus symlinks, the binary at `Versions/A/<Name>`, and the plist at `Versions/A/Resources/Info.plist`. dyld loads either shape on macOS, so a framework authored in the iOS shape runs fine everywhere and only reads as malformed when a Mac app is validated for the store (**ITMS-90291 / ITMS-90292**). Every xcframework slice these packages ship — the runtime, the Apple supplements, a binding's wrapper — is authored in the shallow shape, which is correct and required on iOS.
+
+The versioned shape needs real symlinks, and a NuGet package is a zip that does not round-trip them. So since **`SwiftBindings.Runtime` 0.19.1** the rewrite happens on your Mac, inside the app bundle Apple actually validates: a `buildTransitive` step converts **every** framework in `Contents/Frameworks/` (ours, a vendor's, anything the build embedded) after the workload has copied and post-processed them and **before** codesign seals the bundle. It is idempotent, so an incremental rebuild finds the shape already correct and does nothing.
+
+Because the step rides on `SwiftBindings.Runtime`, which every Swift and mixed binding package depends on, a binding package published before 0.19.1 picks it up when the consuming app resolves the newer runtime — nothing needs to be re-packed. An app that opts out of the implicit runtime reference (`DisableImplicitSwiftRuntimeReference`) gets the same step from the SDK instead.
+
+It runs only for a `macos` / `maccatalyst` target framework on a Mac build host. iOS and tvOS apps are untouched. A build that embedded frameworks into a Mac app bundle but never ran the step fails with `SWIFTBIND082` rather than silently shipping the wrong anatomy. Two escape hatches exist for the rare case that needs them — see [Customization — `SwiftBindingsDeepenMacFrameworks`](Customization#swiftbindingsdeepenmacframeworks).
+
+> Rejected with ITMS-90291 / ITMS-90292 today? See [Troubleshooting — App Store: malformed framework bundle on macOS / Mac Catalyst](Troubleshooting#app-store-malformed-framework-bundle-on-macos--mac-catalyst-itms-90291--itms-90292).
+
 ---
 
 ## Next Steps
