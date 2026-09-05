@@ -406,6 +406,12 @@ A Swift object was accessed after its `Dispose()` was called (or after GC collec
 
 **Fix:** Ensure you maintain a reference to Swift objects for as long as you need them. Use `using` statements for deterministic cleanup.
 
+### A delegate stopped receiving callbacks
+
+Callbacks arrived for a while and then stopped, or never arrived at all, and nothing threw. Check whether the Swift property you assigned to is `weak` — nearly every Apple delegate property is. Swift takes no reference on what you assign there, so if your app holds no reference of its own, the implementation is collected and the Swift slot reads back as `nil`.
+
+**Fix:** Hold the implementation in a field on the owning view controller, view model, or service, not a local. If the object was already collected and Swift called anyway, the runtime writes a `System.Diagnostics.Trace` line and raises `Swift.Runtime.ProxyDegradation.ImplCollected` the first time it happens — subscribe to that event to confirm the diagnosis. Full details in [Ownership](Ownership#delegates-in-weak-swift-properties).
+
 ### `PlatformNotSupportedException` when using an OS-gated API
 
 A binding for an API that Swift marks available only above the device's running OS version now throws a **catchable** `PlatformNotSupportedException` the first time you touch it on an older OS — instead of aborting the process with an uncatchable native trap during eager metadata or type-registration work.
@@ -418,6 +424,8 @@ if (OperatingSystem.IsIOSVersionAtLeast(17))
     // call the iOS 17+ API
 }
 ```
+
+Since **0.19.4** this also covers protocol-proxy members whose own availability floor is above their protocol's — a requirement Swift added to a protocol in a later OS version. Such a call used to go through if you suppressed `CA1416`; it now refuses at the boundary, matching Swift's own rule that a requirement introduced after its protocol is callable only above its own floor. The same fix applies: guard the call, or raise the app's minimum OS version.
 
 ---
 

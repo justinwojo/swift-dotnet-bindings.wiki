@@ -147,6 +147,79 @@ The `SB1001` analyzer reports an **Info**-level diagnostic for undisposed struct
 
 ---
 
+## Delegates in `weak` Swift properties
+
+Nearly every Apple delegate property is declared `weak`; a few are `unowned` or `unowned(unsafe)`. That annotation means the Swift side takes **no reference** on what you assign — your application is the only owner. Assign a C# implementation and keep no reference of your own, and the garbage collector is entitled to collect it. The Swift slot then reads back as `nil` and callbacks stop arriving.
+
+So the field, not the assignment, is the ownership:
+
+```csharp
+public sealed class ScannerPage : UIViewController
+{
+    MyScannerDelegate _delegate;                // this field is what keeps it alive
+
+    void Attach(Scanner scanner)
+    {
+        _delegate = new MyScannerDelegate();
+        scanner.Delegate = _delegate;           // weak on the Swift side — nothing here holds it
+    }
+}
+```
+
+A local would not be enough. Hold the implementation on the owning view controller, view model, or service for as long as the Swift side may call it. Generated properties on this path carry a `<remarks>` note saying so.
+
+Dropping your reference is a legitimate thing to do — it is what `weak` is for, and the slot clearing is the documented behaviour. What it is not is a way to stop callbacks that are already in flight.
+
+### When Swift calls anyway
+
+A framework that takes a delegate through a `weak` property often also holds it somewhere else for the duration of a piece of work: an internal observer array, a closure captured by a queued block, an operation already running. Through that other reference, Swift keeps calling the conformance after your own reference is gone. A callback can also simply race a drop on another thread.
+
+Before 0.19.4 a callback arriving in that state stopped the process. It now **degrades**, following what Swift itself does with a `nil` weak delegate:
+
+| The requirement returns | The degraded call gives Swift |
+|---|---|
+| `Void` | nothing — the call is dropped |
+| An optional | `nil` |
+| `Bool` | `false` |
+| An integer or floating-point type | `0` |
+| `String` | `""` |
+| `Array`, `Set`, `Dictionary` | the empty collection |
+| A frozen value type made only of integers, floating-point values and booleans, at any nesting depth | its zeroed value |
+| An optional closure | `nil` |
+| A non-optional closure | a closure of the requirement's own type that does nothing when called |
+| `async throws` | a thrown error your `await` observes |
+
+The element type of a collection is not part of this: an empty `[any P]` needs no element, so it is synthesized like any other empty array.
+
+Delegates assigned into ordinary **strong** Swift properties are unaffected. Swift holds those for as long as it holds the conformance, so a missing implementation there still means something has gone wrong internally, and is still reported loudly.
+
+### Finding out that it happened
+
+A degraded callback is quiet by construction, which makes "my delegate stopped firing" hard to explain. So the first time a given conformance degrades, the runtime writes a line through `System.Diagnostics.Trace` and raises `ProxyDegradation.ImplCollected`. Later callbacks on the same conformance stay silent, so a per-frame delegate cannot fill a log.
+
+```csharp
+Swift.Runtime.ProxyDegradation.ImplCollected += (_, e) =>
+    Console.WriteLine($"Swift called {e.Member} on a collected implementation (0x{e.Handle:X})");
+```
+
+Handlers run on whichever thread Swift called in on — including a Swift-owned queue — so marshal to the UI thread yourself if you touch UI, and do not throw: the callback is mid-way across a native boundary, so an exception from a handler is caught and dropped rather than propagated.
+
+`ProxyDegradation.ReportCount` gives the number of conformances that have reported so far, which is convenient to assert on in a test.
+
+### Two shapes that still stop
+
+**A synchronous `throws` requirement cannot report the error.** Its reverse-dispatch entry point returns a value and carries no error slot, so a degraded synchronous `throws` call comes back as the identity value for its return type, exactly like a non-throwing one. Only `async throws` requirements, which resume a continuation, have somewhere to put a failure.
+
+**Some return types have no value to synthesize.** A non-optional class or existential has no null to give. An enumeration's zeroed form is a real case, but a specific one your code never chose, and silently returning it would be worse than saying so. A non-optional Swift pointer (`UnsafePointer`, `UnsafeMutablePointer`, `UnsafeRawPointer`, `OpaquePointer`) excludes the null address from its values, so Swift is entitled to dereference whatever comes back — and a frozen struct carrying such a pointer, or a class reference, in any of its fields is refused for the same reason. A resilient (non-frozen) struct such as `Foundation.URL` gives no assurance that zeroed bytes are a valid instance.
+
+For those, a degraded callback still stops the process, with a message naming the member, the conformance, and the fix.
+
+### The remedy
+
+Degradation keeps a lifetime mistake from taking the process down; it does not make the callbacks arrive. If you want them to keep arriving, hold a reference to the implementation for as long as the Swift side may call it. Assigning into a `weak` Swift property and keeping no reference of your own is asking for the object to be collected.
+
+---
+
 ## Summary
 
 | Scenario | What to do |
@@ -155,6 +228,7 @@ The `SB1001` analyzer reports an **Info**-level diagnostic for undisposed struct
 | Scarce resources (file handles, caches) | `using` or `Dispose()` for deterministic cleanup |
 | Many Swift objects in a loop | `SwiftDisposeScope` |
 | Frozen blittable struct | Nothing needed |
+| A C# delegate assigned to a `weak`/`unowned` Swift property | Hold it in a field for as long as Swift may call |
 
 ---
 

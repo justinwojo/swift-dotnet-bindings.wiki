@@ -74,6 +74,38 @@ Then rebuild the app. If the binding author regenerated on 0.19.0, **your call s
 
 ---
 
+## What 0.19.4 changes
+
+Mostly fixes, with one behaviour change worth reading before you upgrade.
+
+### Changed: a callback on a collected implementation degrades instead of stopping the process
+
+Assigning a C# implementation to a `weak` or `unowned` Swift property — which is nearly every Apple delegate property — makes your app its only owner. Two things changed. The binding's wrapper around your implementation is no longer collected out from under a live assignment, so a delegate that used to go `nil` shortly after you set it now keeps working. And when the implementation genuinely *is* gone and Swift calls anyway through a reference it holds elsewhere, the callback now degrades the way Swift treats a `nil` weak delegate — `Void` dropped, optionals `nil`, numbers `0`, collections empty, `async throws` throwing — instead of stopping the process.
+
+This only relaxes behaviour, so nothing that worked before breaks. It does mean a lifetime bug that used to crash loudly can now be quiet, so the first degradation on a conformance writes a `System.Diagnostics.Trace` line and raises `Swift.Runtime.ProxyDegradation.ImplCollected`. A few return types still cannot be synthesized and still stop. Full rules: [Ownership](Ownership#delegates-in-weak-swift-properties).
+
+### Changed: an out-of-range protocol-proxy member now throws
+
+A protocol-proxy member whose availability floor is above its protocol's — a requirement Swift added to a protocol in a later OS version — now throws `PlatformNotSupportedException` below that floor rather than calling through. `[SupportedOSPlatform]` is a compile-time hint, so a call that suppressed `CA1416` previously went ahead.
+
+**If you suppress `CA1416` anywhere**, guard those calls with an OS version check (`OperatingSystem.IsIOSVersionAtLeast`, say) or raise the app's minimum OS version. Code that already respects the attribute sees no change, and the guard is emitted only where the member's floor is above the proxy type's own — across the Apple framework bindings, one member picks it up. See [Troubleshooting](Troubleshooting#platformnotsupportedexception-when-using-an-os-gated-api).
+
+### Also in 0.19.4
+
+Protocols declared `: AnyObject` in an Apple framework now use the right existential layout. Values handed to a C# implementation through a protocol conformance are read with the right ownership — enums with associated values, wrapper-backed structs, key paths, and optionals, including an optional `Data` or `Date` that Swift sent as `nil` and that used to arrive present-but-empty. A protocol requirement introduced after its protocol now reaches your implementation instead of binding to the protocol's extension default. `Foundation.UUID` crosses the wrapper boundary correctly. On device under NativeAOT, a delegate receiving a tuple parameter with a non-primitive element no longer terminates the process.
+
+The RuntimeContract floor is **unchanged at 16**.
+
+---
+
+## What 0.19.2 and 0.19.3 change
+
+**0.19.3.** Frameworks whose `.tbd` stub spans multiple documents now bind — the parser read only the last one, so `get async` accessors came out synchronous and non-`@objc` protocols lost their delegate proxies. `NS_STRING_ENUM` types no longer break the C# compile. Inserting struct values into a Swift `Set` no longer corrupts memory. Binding an Apple framework directly now recovers from a member that cannot compile instead of failing the build.
+
+**0.19.2.** A runtime-only patch: macOS and Mac Catalyst builds no longer fail with `ditto: …/<Name>.framework/Modules: Not a directory` when a framework is copied again over an already-rewritten bundle (after a package update, a cleaned `obj/`, or a republish). Nothing changes for iOS or tvOS. Update `SwiftBindings.Runtime` in the app and rebuild.
+
+---
+
 ## What 0.19.1 changes
 
 A runtime-only patch. **macOS and Mac Catalyst apps** now get every embedded framework rewritten to the versioned bundle layout before signing, which is what Mac App Store validation expects (it rejected the previous shallow layout with ITMS-90291 / ITMS-90292). Nothing changes for iOS or tvOS, nothing changes in generated code, and binding packages do not need to be re-published — update `SwiftBindings.Runtime` in the app and rebuild. Details: [Publishing](Publishing#macos-and-mac-catalyst-embedded-frameworks-are-rewritten-to-the-versioned-layout); opt-out: [Customization](Customization#swiftbindingsdeepenmacframeworks).
