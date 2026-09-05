@@ -117,13 +117,18 @@ public enum Result<T> {
 // Generated C#
 public partial class Result<T> : ISwiftObject, IDisposable
 {
+    public enum CaseTag : uint { Success = 0, Failure = 1 }
+
     public static Result<T> Success(T value) { ... }
     public static Result<T> Failure(SwiftError error) { ... }
 
-    public bool IsSuccess { get; }
-    public T SuccessValue { get; }
+    public CaseTag Tag { get; }
+    public bool TryGetSuccess([MaybeNullWhen(false)] out T value) { ... }
+    public bool TryGetFailure([MaybeNullWhen(false)] out SwiftError value) { ... }
 }
 ```
+
+Switch on `Tag` to branch by case, or call the `TryGet…` extractor for the case you expect — it returns `false` (and a default `value`) when the instance holds a different case. Cases without a payload get a static instance instead of a factory method.
 
 ### Raw representable enums
 

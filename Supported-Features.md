@@ -207,7 +207,7 @@ How a Swift enum projects depends on whether it has payloads:
 - **Simple enums** (no associated values) → C# `enum` value type.
 - **`Int` raw-value enums** → C# `enum` with `long` underlying type. The enum's value *is* the raw value.
 - **Frozen `String` raw-value enums** → C# `enum` plus `ToRawValue`/`FromRawValue` extension helpers that bridge to the underlying strings.
-- **Enums with associated values** → C# class with static factory methods (one per case) plus `IsXxx`/`XxxValue` accessors for each payload.
+- **Enums with associated values** → C# class with static factory methods (one per case), a nested `CaseTag` enum exposed through a `Tag` property, and a `TryGetXxx(out value)` extractor for each payload-carrying case.
 - **`Equatable` / `Hashable`** — Swift `Equatable` enums emit real `Equals`/`==`; explicit `Hashable` conformance gates a real `GetHashCode` so hash-based collections work. Conditional generic `Equatable` propagates its constraint into C# so `Equals` only compiles where Swift can dispatch.
 
 ```csharp
