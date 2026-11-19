@@ -32,16 +32,45 @@ xcode-select -p
 sudo xcode-select -s /Applications/Xcode.app
 ```
 
-### Missing platform workload
-
-If `dotnet build` fails with errors about `net10.0-ios` (or `net10.0-macos`, `net10.0-maccatalyst`, `net10.0-tvos`) being an unknown target framework, install the appropriate workload:
+To select an Xcode for one shell or CI job without changing the machine-wide setting, set `DEVELOPER_DIR`. The generator and the .NET Apple workload both follow it:
 
 ```bash
-dotnet workload install ios           # for net10.0-ios
-dotnet workload install macos         # for net10.0-macos
-dotnet workload install maccatalyst   # for net10.0-maccatalyst
-dotnet workload install tvos          # for net10.0-tvos
+export DEVELOPER_DIR=/Applications/Xcode-27.2.app/Contents/Developer
+xcodebuild -version
 ```
+
+### Missing platform workload
+
+If `dotnet build` fails with errors about `net10.0-ios` (or `net11.0-ios`, or another Apple platform) being an unknown target framework, install the appropriate workload:
+
+```bash
+dotnet workload install ios           # for net10.0-ios / net11.0-ios
+dotnet workload install macos         # for net10.0-macos / net11.0-macos
+dotnet workload install maccatalyst   # for net10.0-maccatalyst / net11.0-maccatalyst
+dotnet workload install tvos          # for net10.0-tvos / net11.0-tvos
+```
+
+Install from the directory that holds your `global.json`, so a pinned `workloadVersion` applies. See [Choosing .NET and Xcode](Choosing-a-Toolchain).
+
+### Wrong Xcode or .NET pairing
+
+Each .NET Apple workload is built for one Xcode release. Most of these errors come from a workload, an SDK and an Xcode that don't belong together. Check all three first:
+
+```bash
+dotnet --version           # the SDK this directory resolves to
+dotnet workload --info     # the workload set and Apple workload versions
+xcodebuild -version        # the active Xcode
+```
+
+| What you see | Likely cause | Fix |
+|---|---|---|
+| The workload reports that your Xcode version doesn't match the one it needs | The workload set and the selected Xcode come from different pairings | Select the Xcode that workload set was built for, or install the workload set for your Xcode. The tested combinations are on [Choosing .NET and Xcode](Choosing-a-Toolchain#supported-pairings). |
+| A .NET 10 project suddenly needs a different Xcode after you installed .NET 11 | With no `global.json`, the newest SDK (.NET 11) builds every project, using the .NET 10 platform packs it carries | Add a `global.json` that pins the .NET 10 SDK and `workloadVersion`. See [Keep .NET 11 out of a .NET 10 build](Choosing-a-Toolchain#keep-net-11-out-of-a-net-10-build). |
+| `NETSDK1140` naming a platform version such as `net10.0-ios26.2` or `net11.0-ios27.0` | That platform version isn't installed by this workload. The .NET 10 workload for Xcode 27.2 builds `26.0` and `27.2`; the .NET 11 workloads build only `27.2` | Use a versionless TFM, or a platform version the workload has |
+| `NU1201` when an app restores a binding | The binding's TFM is higher than the app's on the .NET band or the platform version, for example a `net11.0` binding in a `net10.0` app | Build the binding for the app's .NET band, or move the app. See [Platform Compatibility](Platform-Compatibility#b-if-you-consume-a-binding-app-developer). |
+| `MT7199` on an iOS or Mac Catalyst app after moving to Xcode 27.2 | The Xcode 27.2 workloads require a `UIApplicationSceneManifest` in `Info.plist` | Add a scene manifest to the app. This comes from the workload, not from Swift Bindings. |
+| `NU1903` for GHSA-p3jp-9v83-76w9 on a NativeAOT publish with Xcode 26.3 | No patched .NET 10 runtime pairs with Xcode 26.x | Move to Xcode 27.2, or suppress exactly that advisory. See [Staying on .NET 10 with Xcode 26.3](Choosing-a-Toolchain#staying-on-net-10-with-xcode-263). |
+| Strange build or launch failures right after switching Xcode or .NET | Generated files, the Swift wrapper or restore output from the previous toolchain are still in `obj/` | Delete `bin/` and `obj/` in the binding and the app, uninstall the app from the simulator or device, and rebuild. |
 
 ---
 
@@ -72,7 +101,7 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | `SWIFTBIND001` | No xcframework found | Copy a `.xcframework` into the project directory, or add `<SwiftFramework Include="path/to/Library.xcframework" />` |
 | `SWIFTBIND002` | Multiple xcframeworks found (ambiguous) | The SDK supports one xcframework per project. Create separate binding projects for each xcframework, or remove extra xcframeworks from the project directory. |
 | `SWIFTBIND003` | xcframework path doesn't exist | Check the path in your `<SwiftFramework>` item |
-| `SWIFTBIND010` | Unsupported target framework | Use a supported Apple platform TFM (`net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, `net10.0-tvos`) |
+| `SWIFTBIND010` | Unsupported target framework | Use a supported Apple platform TFM: `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, `net10.0-tvos`, or the matching `net11.0-*` target |
 | `SWIFTBIND011` | Platform version mismatch — consumer targets an older platform version than the library requires | Update your project's `SupportedOSPlatformVersion` to at least the version the library requires (shown in the warning message) |
 | `SWIFTBIND020` | Version placeholder detected | The framework uses Xcode's default "1.0" version. Set `<PackageVersion>` manually in your `.csproj` |
 | `SWIFTBIND021` | Dependency version placeholder | A framework dependency has a placeholder version. Set `<PackageVersion>` manually or verify the dependency xcframework's Info.plist |
@@ -88,7 +117,7 @@ These errors come from the SDK's build targets and have clear remediation steps.
 | `SWIFTBIND056` | Explicitly requested wrapper architecture not produced | You set `<SwiftTargetArchitectures>` and at least one requested architecture failed to build and was not folded into the fat wrapper. **Always an error** — `SwiftWrapperRequired=false` does not downgrade it, because shipping a narrower wrapper than you asked for silently drops that architecture at the consumer's RID. Resolve the per-architecture compile failure (a `swiftc` timeout on a contended machine is relieved by raising `<SwiftWrapperCompileTimeoutSeconds>`), or set `<SwiftTargetArchitectures>auto</SwiftTargetArchitectures>` to allow a best-effort degrade. |
 | `SWIFTBIND057` | Stripped wrapper symbol could not be rewritten into a throwing stub | A generated member calls a wrapper symbol that wrapper compilation stripped, and its shape couldn't be rewritten safely. Shipping it would throw `EntryPointNotFoundException` on first use, so generation fails instead. This is a generator defect — [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the xcframework. Surfaces to the build as `SWIFTBIND051`. |
 | `SWIFTBIND074` | Pure-ObjC pack is missing its native sidecar | A pure-Objective-C binding packs its xcframework as `lib/<tfm>/{Assembly}.resources[.zip]`, not under `runtimes/`. Pack fails if that sidecar is missing. Verify the project is a real binding project and that the sidecar was produced next to the DLL. |
-| `SWIFTBIND055` | Xcode toolchain unverified or out of the tested range | The active Xcode version couldn't be determined (no queryable Xcode / unparseable banner), or its major version is below the supported floor or above the tested ceiling. The bindings may still work but aren't verified on this toolchain — install a supported Xcode. `--strict-inputs` fails closed **only** when a recognized version is out of range; a toolchain that simply can't be queried stays a warning ("couldn't verify" isn't "verified out of range"). |
+| `SWIFTBIND055` | Xcode toolchain unverified or out of the tested range | The active Xcode version couldn't be determined (no queryable Xcode / unparseable banner), or its major version is below the supported floor (26) or above the tested ceiling (27). The bindings may still work but aren't verified on this toolchain — install a supported Xcode. `--strict-inputs` fails closed **only** when a recognized version is out of range; a toolchain that simply can't be queried stays a warning ("couldn't verify" isn't "verified out of range"). |
 | `SWIFTBIND060` | Dependency detected but xcframework not found | Use `--framework-dependency` (CLI) or `<SwiftFrameworkDependency>` (SDK) to provide the dependency xcframework. |
 | `SWIFTBIND061` | Reverse-dispatch receiver degraded to a fail-fast stub | A generated reverse-dispatch receiver could not be filled and was rewritten to throw. **Not** the skipped-members warning — that moved to `SWIFTBIND066` in 0.19.0. Update any `NoWarn` that used to target `061` for skip noise. |
 | `SWIFTBIND062` | SDK generate hook not wired | The SDK's MSBuild generate hook didn't run before compilation — broken target wiring rather than a binding problem. Ensure the consuming project uses a matching `SwiftBindings.Sdk` / Apple workload version; [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) if it persists. |
@@ -114,7 +143,7 @@ These errors come from the SDK's build targets and have clear remediation steps.
 
 **Discovery (SWIFTBIND001-003):** The SDK couldn't find a valid xcframework to bind. These occur at the start of the build before any generation happens.
 
-**Platform (SWIFTBIND010-011):** `SWIFTBIND010`: Only Apple platform TFMs are supported — the project must target `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, or `net10.0-tvos`. `SWIFTBIND011`: The consuming project's `SupportedOSPlatformVersion` is lower than the library's minimum — update it to the version shown in the warning.
+**Platform (SWIFTBIND010-011):** `SWIFTBIND010`: Only Apple platform TFMs on .NET 10 or .NET 11 are supported — the project must target `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, `net10.0-tvos`, or the matching `net11.0-*` target. `SWIFTBIND011`: The consuming project's `SupportedOSPlatformVersion` is lower than the library's minimum — update it to the version shown in the warning.
 
 **Metadata (SWIFTBIND020-021):** Version information couldn't be extracted from the xcframework. These are warnings for `dotnet pack` — they don't affect binding generation.
 
@@ -131,6 +160,44 @@ These errors come from the SDK's build targets and have clear remediation steps.
 **Input fidelity (SWIFTBIND023, SWIFTBIND055, SWIFTBIND027):** `SWIFTBIND023` (existential degraded to `object`) is an emission-time warning and is **not** escalated by `--strict-inputs`. That flag fails closed only on **input-resolution** degradations — among others a device→simulator slice fallback, a missing swiftinterface, an ABI-JSON fallback, `.tbd` ambiguity, ABI format-version mismatch, unrecognized ABI node kinds, a degraded auto-detected dependency, or a *recognized* Xcode major outside the tested range — which surface as `SWIFTBIND027`. A `SWIFTBIND055` raised only because no Xcode could be queried stays a warning even under `--strict-inputs` ("couldn't verify" isn't "verified out of range").
 
 **Build integration (SWIFTBIND062-065):** The SDK's MSBuild hooks (generate, resolve, metadata-import, Apple-framework generate) didn't run — broken target wiring rather than a binding defect. They previously failed silently; the SDK now fails the build loudly. Ensure the consuming project uses a matching `SwiftBindings.Sdk` and Apple-platform workload version.
+
+---
+
+## App Build Errors
+
+These come from `SwiftBindings.Runtime`'s build targets in the **app** that consumes a binding, not from the binding project.
+
+| Code | Message | Fix |
+|------|---------|-----|
+| `SWIFTBIND124` | Runtime engine unresolved | The app's Apple workload didn't resolve `UseMonoRuntime` before runtime configuration was generated. Build through the normal workload entry points (`dotnet build` / `dotnet publish` on the app project). |
+| `SWIFTBIND125` | `UseMonoRuntime=true` on a .NET 11 Apple app | .NET 11 Apple apps run on CoreCLR (or NativeAOT); Mono is not available (`NETSDK1242`). Remove `UseMonoRuntime`, or keep the app on .NET 10 if it needs Mono. |
+| `SWIFTBIND126` | Runtime engine conflict | The app's settings select contradicting engines, for example NativeAOT and Mono at once, or `PublishAot` that the workload did not turn into a NativeAOT publish. Use `dotnet publish` with `PublishAot` for NativeAOT and a plain build otherwise. |
+| `SWIFTBIND127` | Manually supplied engine switches | Remove any `Swift.Runtime.Engine.*` `RuntimeHostConfigurationOption` items from the app. The runtime sets them from the resolved build. |
+| `SWIFTBIND132` | A referenced binding was refused | See [below](#swiftbind132-a-referenced-binding-was-refused). |
+
+### SWIFTBIND132: a referenced binding was refused
+
+Mono and the .NET 11 CoreCLR interpreter mishandle some Swift-convention calls that NativeAOT and the JIT handle. A binding generated by <sdk-version> records how each of its Swift calls is made and routes the risky ones through native bridges. Before the app compiles, `SwiftBindings.Runtime` reads that record from every binding the app references (package, project and plain references, direct or transitive) and refuses a binding it can't show is safe on this app's engine:
+
+- it has no record and makes Swift calls other than simple primitive ones (typically a binding built before <sdk-version>);
+- its record doesn't match its code, or its native library doesn't carry the bridges the record describes;
+- its record shows a call that breaks the rules for this engine.
+
+The check runs in iOS, tvOS and Mac Catalyst apps on Mono (.NET 10 simulator, Catalyst and device Mono AOT builds) and on .NET 11 CoreCLR (Debug and Release). A NativeAOT publish, a macOS app, a library and a design-time build are not checked. Results are cached under `obj/`.
+
+The message names the assembly and its package, what was wrong, the engine of this build and a remedy. **Fix:** update the package to a version built with <sdk-version>, or regenerate the binding with the current SDK. To accept the risk for one package, downgrade its error to a warning in the app:
+
+```xml
+<ItemGroup>
+  <SwiftBindingsTransitionSuppress Include="Acme.Legacy" />
+</ItemGroup>
+```
+
+For a project or plain reference, name its assembly. There is no switch that turns the check off.
+
+### `SwiftTransitionUnsupportedException` at run time
+
+A member whose Swift call couldn't be routed through a bridge refuses on Mono and the CoreCLR interpreter by throwing `SwiftTransitionUnsupportedException`, a `PlatformNotSupportedException`, before any native code runs. The same member works on NativeAOT and on macOS. The binding's build lists such members as `SWIFTBIND130` warnings, with a `SWIFTBIND131` summary. If you need one of them in a Debug build on .NET 11, or on Mono with .NET 10, [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the member and the binding report.
 
 ---
 

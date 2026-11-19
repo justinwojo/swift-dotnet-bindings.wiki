@@ -43,6 +43,10 @@ No special configuration needed. Simulator builds use Mono JIT automatically —
 dotnet build    # Uses Mono, works on simulator
 ```
 
+> **On .NET 11** a simulator build, and a device build without `PublishAot`, runs on CoreCLR instead of Mono: the interpreter in Debug, ReadyToRun in Release. The device NativeAOT publish on this page works the same way on .NET 11 (`net11.0-ios`). See [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11-xcode-272).
+>
+> **TODO(owner):** NativeAOT device publish on .NET 10 with Xcode 27.2. The earlier Xcode 27.0/27.1 .NET 10 workloads failed it on an upstream trimming regression (IL2037). Confirm whether the 27.2 workload passes before this ships.
+
 ## Required `.csproj` Properties
 
 | Property | Value | Purpose |
@@ -173,10 +177,10 @@ The Swift standard library is **not** bundled — a stable-ABI, min-iOS-15 app l
 
 ### NativeAOT is Device-Only (iOS)
 
-NativeAOT for iOS targets `ios-arm64` only. The `iossimulator-arm64` runtime identifier is not supported for `dotnet publish` with `PublishAot=true`. Simulator builds always use Mono JIT.
+NativeAOT for iOS targets `ios-arm64` only. The `iossimulator-arm64` runtime identifier is not supported for `dotnet publish` with `PublishAot=true`. Simulator builds always use Mono JIT on .NET 10, and CoreCLR on .NET 11.
 
 This means:
-- **Development/debugging** → Simulator (Mono) — fast iteration, no code signing
+- **Development/debugging** → Simulator (Mono on .NET 10, CoreCLR on .NET 11) — fast iteration, no code signing
 - **Release/production** → Device (NativeAOT) — full API access, no JIT limitations
 
 > **macOS note:** macOS native builds use CoreCLR, which handles `CallConvSwift` correctly. The @_cdecl wrappers and native thunks still provide value for patterns that require C-compatible calling conventions (non-blittable types, custom float-field structs). NativeAOT is available for macOS but not required for correct operation.

@@ -119,6 +119,8 @@ Apple framework bindings work with both runtime modes:
 - **iOS Simulator** (Mono JIT) — for development and testing
 - **Physical device** (NativeAOT) — for release builds and App Store deployment
 
+> **TODO(owner):** the `SwiftBindings.Apple.*` packages target `net10.0`. State whether they are supported in .NET 11 apps (CoreCLR on iOS and tvOS) in <sdk-version>, and whether packages built against the iOS 27 SDK are published, before this page ships.
+
 ```bash
 dotnet build -f net10.0-ios26.2
 dotnet run
@@ -254,6 +256,16 @@ Replace the xcframework-based setup with an Apple framework target:
   </ItemGroup>
 </Project>
 ```
+
+> **Which TFM to use depends on your toolchain.** The framework's API is read from the active Xcode's SDK, so use a platform version that matches it and that your .NET workload installs:
+>
+> | Pairing | TFMs to use |
+> |---|---|
+> | .NET 10 + Xcode 26.3 | `net10.0-ios26.2`, `net10.0-macos26.2`, … as above |
+> | .NET 10 + Xcode 27.2 | `net10.0-ios27.2`, `net10.0-macos27.2`, … (`26.2` isn't installed by this workload and fails with `NETSDK1140`) |
+> | .NET 11 + Xcode 27.2 | `net11.0-ios27.2`, `net11.0-macos27.2`, … (the only platform version the .NET 11 workloads build) |
+>
+> `dotnet new swift-binding --apple-framework HealthKit` (add `--framework net11.0` for .NET 11) writes a project with versionless TFMs for all four platforms. A package labelled `27.2` can only be restored by apps whose workload has the 27.2 platform. See [Choosing .NET and Xcode](Choosing-a-Toolchain).
 
 The `SwiftAppleFrameworkTarget` item tells the SDK to resolve the framework from the Xcode SDK instead of looking for a local xcframework file. The `Include` value is the framework's module name (e.g., `HealthKit`, `CoreML`, `ARKit`).
 

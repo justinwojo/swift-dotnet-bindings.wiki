@@ -6,7 +6,7 @@ The generator has been validated against a broad suite of real-world Swift and O
 
 - **macOS only** — the generator requires Apple platform tools (`swift-frontend`, `swiftc`, `xcodebuild`)
 - **Xcode required** — for both binding authors and app builders (this is a .NET Apple platform requirement, not specific to Swift Bindings)
-- **.NET 10.0** — targets `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, and `net10.0-tvos`
+- **.NET 10 or .NET 11** — targets `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, and `net10.0-tvos`, or the matching `net11.0-*` targets. .NET 10 works with Xcode 26.3 or 27.2, and .NET 11 needs Xcode 27.2; see [Choosing .NET and Xcode](Choosing-a-Toolchain). On .NET 11, Mono is not available, and the minimum OS is macOS 14 and Mac Catalyst 17
 - **CPU architectures** — both `arm64` (Apple Silicon) and `x86_64` (Intel Macs, Rosetta, x64 simulators); see [CPU Architectures](#cpu-architectures-apple-silicon-and-intel-x86_64) below for the one `x86_64` caveat
 - **Dynamic xcframeworks only** — static libraries (`.a` archives) are not supported
 - **Apple platforms only** — no Windows/Linux support (these are Apple-specific frameworks)
@@ -21,7 +21,7 @@ The toolchain supports both `arm64` (Apple Silicon) and `x86_64` (Intel) across 
 - **Pre-built Apple framework packages** (`SwiftBindings.Apple.*`) ship both `arm64` and `x86_64` slices, so they work on Intel and Apple Silicon with no consumer configuration — Apple's SDK slices always include `x86_64`.
 - **Your own third-party bindings** follow the SDK's default `auto` architecture selection (`SwiftTargetArchitectures`): the generated wrapper is a fat `arm64+x86_64` wrapper **when the source `.xcframework` includes an `x86_64` slice**, and `arm64`-only when the source is `arm64`-only. If you consume an `arm64`-only binding from an `x86_64` runtime identifier, the build fails loud (the slicer reports the platform matched but the CPU arch is missing) rather than silently mismatching. To cover Intel, ensure the source xcframework includes an `x86_64` slice for the relevant platform.
 
-> **Mac Catalyst on `x86_64` defaults to the Mono interpreter.** The Mono **x64** JIT has confirmed crashes during Swift interop on the `maccatalyst-x64` runtime identifier (tracked upstream as `upstream-issue-04`; the same code runs cleanly on `osx-x64` under the same Rosetta layer). To keep `net10.0-maccatalyst` apps stable on Intel/Rosetta, every binding package's `.targets` defaults `MtouchInterpreter` and `UseInterpreter` to interpreter mode on this RID — you'll see a build message announcing it. The other RIDs use the normal JIT path. To opt `maccatalyst-x64` back into the JIT (not recommended — it will crash until the upstream fix lands), set:
+> **Mac Catalyst on `x86_64` defaults to the Mono interpreter.** The Mono **x64** JIT has confirmed crashes during Swift interop on the `maccatalyst-x64` runtime identifier (tracked upstream as `upstream-issue-04`; the same code runs cleanly on `osx-x64` under the same Rosetta layer). To keep `net10.0-maccatalyst` apps stable on Intel/Rosetta, every binding package's `.targets` defaults `MtouchInterpreter` and `UseInterpreter` to interpreter mode on this RID — you'll see a build message announcing it. The other RIDs use the normal JIT path. This applies to .NET 10 only: .NET 11 Mac Catalyst apps run on CoreCLR, so no interpreter default is applied there. To opt `maccatalyst-x64` back into the JIT (not recommended — it will crash until the upstream fix lands), set:
 >
 > ```xml
 > <PropertyGroup>

@@ -3,6 +3,7 @@
 **Get Started**
 - [Home](Home)
 - [Getting Started](Getting-Started)
+- [Choosing .NET and Xcode](Choosing-a-Toolchain)
 - [FAQ](FAQ)
 - [Supported Features](Supported-Features)
 - [How Bindings Map](How-Bindings-Map)

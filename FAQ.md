@@ -44,11 +44,11 @@ The generator itself runs on macOS only (it requires Xcode tooling). The generat
 
 ### Does this require .NET 10?
 
-Yes. Swift Bindings targets `net10.0-*` TFMs and requires the .NET 10 SDK with the appropriate platform workload installed.
+It requires .NET 10 or .NET 11. Swift Bindings targets `net10.0-*` and `net11.0-*` TFMs, with the platform workload for your Xcode installed. .NET 10 works with Xcode 26.3 or Xcode 27.2; .NET 11 needs Xcode 27.2. You don't need .NET 11 to use the current release. See [Choosing .NET and Xcode](Choosing-a-Toolchain).
 
 ### What about .NET 11 and CoreCLR?
 
-.NET 11 introduces the CoreCLR runtime on mobile platforms (iOS and Android). It is our intention to support CoreCLR-based Swift bindings before .NET 11 reaches general availability (GA). No implementation work has landed on this yet — it's a stated direction, not a shipped capability — but CoreCLR binding support will be developed and supported ahead of the .NET 11 GA release. (Today, generated bindings run on Mono on the iOS Simulator and NativeAOT on device, and CoreCLR already backs native macOS builds.)
+Supported from <sdk-version>, with Xcode 27.2. On .NET 11, iOS, tvOS and Mac Catalyst apps run on CoreCLR: a Debug build uses the CoreCLR interpreter and a Release build is precompiled with ReadyToRun. NativeAOT is still available on device through `PublishAot`, and Mono is not available. Create a .NET 11 binding with `dotnet new swift-binding --framework net11.0`, or change the TFM to `net11.0-<platform>`. A `net11.0` binding can only be consumed by .NET 11 apps. See [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11-xcode-272) for the other differences.
 
 ---
 

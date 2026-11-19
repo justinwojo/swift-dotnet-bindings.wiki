@@ -4,8 +4,8 @@
 
 ## Prerequisites
 
-- **macOS** with **[Xcode 26](https://developer.apple.com/xcode/)** (any `26.x`). The tested envelope is major 26 — a newer or older major warns (`SWIFTBIND055`) and fails under `--strict-inputs`. See [Platform Compatibility](Platform-Compatibility).
-- **.NET 10 SDK** with the workload for your target platform:
+- **macOS** with **[Xcode](https://developer.apple.com/xcode/) 26.3 or 27.2**. The generator's tested envelope is majors 26 and 27 — a newer or older major warns (`SWIFTBIND055`) and fails under `--strict-inputs`.
+- **.NET 10 SDK** (with Xcode 26.3 or 27.2) or **.NET 11 SDK** (with Xcode 27.2), with the workload for your target platform. You don't need .NET 11: everything on this page works on .NET 10. To pick a pairing, and to keep a machine on it with `global.json` and `xcode-select`, see **[Choosing .NET and Xcode](Choosing-a-Toolchain)**.
   ```bash
   dotnet workload install ios           # iOS
   dotnet workload install macos         # macOS
@@ -14,7 +14,7 @@
   ```
 - A compiled **dynamic** `.xcframework` (Swift or Objective-C). Swift frameworks must be built with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES`. See [Troubleshooting](Troubleshooting#generator-crash-or-emptyincomplete-output) if you're unsure. ObjC frameworks work as-is. The framework type is auto-detected — no flags needed.
 
-> **What versions do my consumers need?** A generated binding targets `net10.0-ios26.0` and runs on iOS 15+ devices. For exactly how the .NET, Apple SDK, and minimum-OS versions propagate to people who consume your binding — and which of them changes when the tooling is bumped — see [Platform Compatibility](Platform-Compatibility).
+> **What versions do my consumers need?** A generated .NET 10 binding targets `net10.0-ios26.0` and runs on iOS 15+ devices (a .NET 11 binding targets `net11.0-ios27.2`). For exactly how the .NET, Apple SDK, and minimum-OS versions propagate to people who consume your binding — and which of them changes when the tooling is bumped — see [Platform Compatibility](Platform-Compatibility).
 
 > **Common pitfall: generator produces empty/incomplete output or crashes**
 >
@@ -52,6 +52,14 @@ dotnet new swift-binding -n MyLibrary.Swift.MacCatalyst --platform maccatalyst
 dotnet new swift-binding -n MyLibrary.Swift.tvOS --platform tvos
 ```
 
+The template targets .NET 10 by default. For a .NET 11 binding add `--framework net11.0`:
+
+```bash
+dotnet new swift-binding -n MyLibrary.Swift.iOS --framework net11.0
+```
+
+That project targets `net11.0-ios`, and only .NET 11 apps can consume it. See [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11-xcode-272) for what else differs.
+
 For pre-built Apple system frameworks (WeatherKit, CryptoKit, etc.) use `--apple-framework Name` (see [Apple Frameworks](Apple-Frameworks)) — this produces a multi-TFM project.
 
 This creates a minimal project:
@@ -64,6 +72,8 @@ This creates a minimal project:
   </PropertyGroup>
 </Project>
 ```
+
+> **Switched Xcode or .NET?** Delete the project's `bin/` and `obj/` (and the app's) before the next build. Generated code and the compiled Swift wrapper belong to the toolchain that produced them. See [Choosing .NET and Xcode](Choosing-a-Toolchain#after-switching-xcode-or-net-clean-bin-and-obj).
 
 The `dotnet new swift-binding` template stamps the actual released SDK version into the `Sdk="SwiftBindings.Sdk/..."` attribute when the project is created — the `{version}` placeholder above is shown for illustration only. The versioned SDK reference pins each project to a specific SDK version; see [Upgrading](Upgrading) for how to bump it.
 
@@ -287,7 +297,7 @@ Skipped members include a reason (e.g., `UnsupportedSignature`, `UnsupportedClos
 
 ## Upgrading
 
-Already have Swift Bindings installed? See the **[Upgrading guide](Upgrading)** — 0.19.0 renames overloads and Objective-C types, and one SwiftUI `Bool` default is a silent behavior change.
+Already have Swift Bindings installed? See the **[Upgrading guide](Upgrading)**. Moving from 0.20.x to <sdk-version> needs no change of .NET or Xcode, but you do need to regenerate your bindings.
 
 ## Next Steps
 

@@ -101,7 +101,7 @@ If the `TargetFramework` is versionless (e.g., `net10.0-ios`) and no platform wo
 error SWIFTBIND035: Cannot resolve platform version for NuGet pack.
 ```
 
-Install the platform workload (`dotnet workload install ios`) or use a versioned TFM (`net10.0-ios26.2`).
+Install the platform workload (`dotnet workload install ios`) or use a versioned TFM that your workload installs (`net10.0-ios26.0` works on both .NET 10 workloads; `net11.0-ios27.2` on .NET 11). See [Choosing .NET and Xcode](Choosing-a-Toolchain#which-apple-sdk-the-binding-is-generated-against).
 
 ### SWIFTBIND040 — Dependency metadata
 
