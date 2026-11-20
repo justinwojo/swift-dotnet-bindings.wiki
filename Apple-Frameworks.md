@@ -237,18 +237,15 @@ The pre-built NuGet packages cover the frameworks listed above, but you can also
 ### 1. Create a binding project
 
 ```bash
-dotnet new swift-binding -n MyFramework
+dotnet new swift-binding -n MyFramework --appleFramework HealthKit
 ```
 
-### 2. Configure for an Apple framework
-
-Replace the xcframework-based setup with an Apple framework target:
+Add `--framework net11.0` for a .NET 11 binding. The template writes the SDK version it was installed with and a `SwiftAppleFrameworkTarget` item:
 
 ```xml
-<Project Sdk="SwiftBindings.Sdk/0.19.0">
+<Project Sdk="SwiftBindings.Sdk/{version}">
   <PropertyGroup>
-    <TargetFramework />
-    <TargetFrameworks>net10.0-ios26.2;net10.0-macos26.2</TargetFrameworks>
+    <TargetFrameworks>net10.0-ios;net10.0-macos;net10.0-maccatalyst;net10.0-tvos</TargetFrameworks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -257,19 +254,33 @@ Replace the xcframework-based setup with an Apple framework target:
 </Project>
 ```
 
-> **Which TFM to use depends on your toolchain.** The framework's API is read from the active Xcode's SDK, so use a platform version that matches it and that your .NET workload installs:
->
-> | Pairing | TFMs to use |
-> |---|---|
-> | .NET 10 + Xcode 26.3 | `net10.0-ios26.2`, `net10.0-macos26.2`, … as above |
-> | .NET 10 + Xcode 27.2 | `net10.0-ios27.2`, `net10.0-macos27.2`, … (`26.2` isn't installed by this workload and fails with `NETSDK1140`) |
-> | .NET 11 + Xcode 27.2 | `net11.0-ios27.2`, `net11.0-macos27.2`, … (the only platform version the .NET 11 workloads build) |
->
-> `dotnet new swift-binding --apple-framework HealthKit` (add `--framework net11.0` for .NET 11) writes a project with versionless TFMs for all four platforms. A package labelled `27.2` can only be restored by apps whose workload has the 27.2 platform. See [Choosing .NET and Xcode](Choosing-a-Toolchain).
+Keep only the platforms you need.
 
 The `SwiftAppleFrameworkTarget` item tells the SDK to resolve the framework from the Xcode SDK instead of looking for a local xcframework file. The `Include` value is the framework's module name (e.g., `HealthKit`, `CoreML`, `ARKit`).
 
 > **Cross-framework dependencies are auto-injected.** The SDK reads the framework's `.swiftinterface` `import` lines and adds matching `<PackageReference Include="SwiftBindings.Apple.<Module>" …>` entries for any module that resolves against the bundled Apple-framework registry. This flows into both restore and pack, so a downstream framework that imports (say) RealityFoundation gets the right NuGet edge automatically. Opt out with `<SwiftAutoDetectAppleFrameworkDependencies>false</SwiftAutoDetectAppleFrameworkDependencies>`.
+
+### 2. Pick the target frameworks for your toolchain
+
+> **Which TFM to use depends on your toolchain.** The framework's API is read from the active Xcode's SDK, so use a platform version that matches it and that your .NET workload installs:
+>
+> | Pairing | TFMs to use |
+> |---|---|
+> | .NET 10 + Xcode 26.3 | `net10.0-ios26.2`, `net10.0-macos26.2`, … |
+> | .NET 10 + Xcode 27.2 | `net10.0-ios27.2`, `net10.0-macos27.2`, … (`26.2` isn't installed by this workload and fails with `NETSDK1140`) |
+> | .NET 11 + Xcode 27.2 | `net11.0-ios27.2`, `net11.0-macos27.2`, … (the only platform version the .NET 11 workloads build) |
+>
+> `dotnet new swift-binding -n MyFramework --appleFramework HealthKit` (add `--framework net11.0` for .NET 11) writes a project with versionless TFMs for all four platforms. A package labelled `27.2` can only be restored by apps whose workload has the 27.2 platform. See [Choosing .NET and Xcode](Choosing-a-Toolchain).
+
+On .NET 10 + Xcode 27.2, replace the versionless TFMs with `27.2` ones, for example `net10.0-ios27.2;net10.0-macos27.2;net10.0-maccatalyst27.2;net10.0-tvos27.2`. On .NET 11 the versionless TFMs already mean 27.2.
+
+A framework that first ships in the iOS 27 SDK (MusicUnderstanding, for example) is iOS 27.0+ in every member. Either raise the app's minimum OS:
+
+```xml
+<SupportedOSPlatformVersion>27.0</SupportedOSPlatformVersion>
+```
+
+or guard each entry point with `if (OperatingSystem.IsIOSVersionAtLeast(27)) { ... }`. Without one of the two, every call warns `CA1416`, and on an older OS the call throws `PlatformNotSupportedException` before reaching Swift.
 
 ### 3. Build
 

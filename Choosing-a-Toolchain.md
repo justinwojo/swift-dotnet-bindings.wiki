@@ -33,7 +33,7 @@ Four separate choices are involved. Each is made in a different place.
 
 ### Which Apple SDK the binding is generated against
 
-The binding is generated and its Swift wrapper is compiled with the **active Xcode**: the generator reads `xcodebuild -version` and runs `swiftc` and the SDK path through `xcrun`, which follow `xcode-select` or `DEVELOPER_DIR`. Binding a third-party `.xcframework` on Xcode 27.2 compiles its wrapper against the iOS 27.2 SDK. Binding an Apple framework (`--apple-framework`) reads that framework's API from the active Xcode's SDK, so Xcode 27.2 sees the iOS 27 API surface.
+The binding is generated and its Swift wrapper is compiled with the **active Xcode**: the generator reads `xcodebuild -version` and runs `swiftc` and the SDK path through `xcrun`, which follow `xcode-select` or `DEVELOPER_DIR`. Binding a third-party `.xcframework` on Xcode 27.2 compiles its wrapper against the iOS 27.2 SDK. Binding an Apple framework (`--appleFramework`) reads that framework's API from the active Xcode's SDK, so Xcode 27.2 sees the iOS 27 API surface.
 
 The **platform version in the target framework** (the `26.0` in `net10.0-ios26.0`) is a separate thing. It is what the binding *package* is labelled with, and it decides which apps can restore it. It comes from the .NET workload, not from Xcode:
 
@@ -138,7 +138,7 @@ Differences from Xcode 26.3:
 
    ```bash
    dotnet new swift-binding -n MyLibrary.Swift.iOS --framework net11.0
-   dotnet new swift-binding -n MyFramework --apple-framework WeatherKit --framework net11.0
+   dotnet new swift-binding -n MyFramework --appleFramework WeatherKit --framework net11.0
    ```
 
    For an existing project, change the TFM to `net11.0-<platform>`. The rest of the project stays as it is:

@@ -199,6 +199,12 @@ For a project or plain reference, name its assembly. There is no switch that tur
 
 A member whose Swift call couldn't be routed through a bridge refuses on Mono and the CoreCLR interpreter by throwing `SwiftTransitionUnsupportedException`, a `PlatformNotSupportedException`, before any native code runs. The same member works on NativeAOT and on macOS. The binding's build lists such members as `SWIFTBIND130` warnings, with a `SWIFTBIND131` summary. If you need one of them in a Debug build on .NET 11, or on Mono with .NET 10, [file an issue](https://github.com/justinwojo/swift-dotnet-bindings/issues) with the member and the binding report.
 
+### Harmless build warnings
+
+| Warning | Cause | What to do |
+|---------|-------|------------|
+| `MT7155` naming `Swift/<Framework>Database.xml`, or `CA1416` in a self-built Apple binding's generated code naming `watchos` | Both the binding and `SwiftBindings.Runtime` ship the same type-database resource; the generated code carries a watchOS availability a .NET project cannot target | Harmless: the app bundle gets one copy and no API is affected. No action needed |
+
 ---
 
 ## Generator Errors

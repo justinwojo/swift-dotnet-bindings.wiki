@@ -32,6 +32,8 @@
 dotnet new install SwiftBindings.Templates
 ```
 
+To use a prerelease, name the version: `dotnet new install SwiftBindings.Templates::<version>`. The template writes its own version into the project's `Sdk` attribute, so the template and the SDK always match.
+
 ---
 
 ## Quick Start (MSBuild SDK)
@@ -60,7 +62,7 @@ dotnet new swift-binding -n MyLibrary.Swift.iOS --framework net11.0
 
 That project targets `net11.0-ios`, and only .NET 11 apps can consume it. See [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11-xcode-272) for what else differs.
 
-For pre-built Apple system frameworks (WeatherKit, CryptoKit, etc.) use `--apple-framework Name` (see [Apple Frameworks](Apple-Frameworks)) — this produces a multi-TFM project.
+For pre-built Apple system frameworks (WeatherKit, CryptoKit, etc.) use `--appleFramework Name` (short form `-ap Name`; see [Apple Frameworks](Apple-Frameworks)) — this produces a multi-TFM project.
 
 This creates a minimal project:
 
