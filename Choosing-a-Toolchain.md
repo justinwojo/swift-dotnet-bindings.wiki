@@ -18,7 +18,7 @@ The versions in the table are the ones the release gates ran. A pairing is defin
 
 .NET 11 with Xcode 26 is not a pairing: the .NET 11 Apple workloads need Xcode 27.2.
 
-> **TODO(owner):** Xcode 26 support is planned to continue until the App Store requires apps built with the iOS 27 SDK. Add the date once it is set.
+**How long Xcode 26 stays supported.** Swift Bindings keeps supporting the Xcode 26 pairing until Apple stops accepting new iOS app builds made with Xcode 26. Apple usually makes that change around April, so the planned end of support is roughly April 2027. The exact date follows Apple's announcement.
 
 ## What decides each version
 
