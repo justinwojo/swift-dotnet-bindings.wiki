@@ -32,7 +32,7 @@
 dotnet new install SwiftBindings.Templates
 ```
 
-To use a prerelease, name the version: `dotnet new install SwiftBindings.Templates::<version>`. The template writes its own version into the project's `Sdk` attribute, so the template and the SDK always match.
+To use a prerelease, name the version: `dotnet new install SwiftBindings.Templates@<version>`. The template writes its own version into the project's `Sdk` attribute, so the template and the SDK always match.
 
 ---
 
@@ -115,6 +115,8 @@ Then reference it from your app:
 ```xml
 <PackageReference Include="MyLibrary.Swift.iOS" Version="1.0.0" />
 ```
+
+The app's `<SupportedOSPlatformVersion>` must be at least the binding's floor (`15.0` on iOS). Some `dotnet new ios` templates write `13.0`, which builds with warning `SWIFTBIND011`.
 
 Or, for local development, use a project reference instead:
 

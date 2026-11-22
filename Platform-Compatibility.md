@@ -108,14 +108,15 @@ enforced at restore time. Verified against a `net10.0-ios26.0` binding across th
 
 | Your app's TFM | Result |
 |---|---|
-| `net10.0-ios26.0` (exact match) | ✅ builds |
-| `net10.0-ios26.2` (newer Apple SDK) | ✅ builds — the rule is **≥**, not **==** |
-| `net10.0-ios18.0` (older Apple SDK) | ❌ `NU1201` — binding supports only `net10.0-ios26.0` |
-| `net9.0-ios18.0` (older .NET band) | ❌ `NU1201` — net9 cannot consume a net10 assembly |
+| `net10.0-ios` (versionless; resolves to `26.2` on Xcode 26.3 and `27.2` on Xcode 27.2) | ✅ builds and runs — the rule is **≥**, not **==** |
+| `net11.0-ios` (.NET 11) | ✅ builds and runs |
+| `net10.0-ios26.0` (exact match) | ✅ restores, but an **app** on this TFM fails to build on both .NET 10 pairings: the 26.0 platform pack requires Xcode 26.0 |
+| `net10.0-ios18.0` (older Apple SDK) | ❌ not compatible — binding supports only `net10.0-ios26.0` |
+| `net9.0-ios18.0` (older .NET band) | ❌ `NU1202` — net9 cannot consume a net10 assembly |
 
 So a consumer needs **.NET 10 (or a later compatible band)** and a platform workload that ships an
 **iOS 26 (or later) SDK** — which, in practice, *is* the .NET 10 iOS workload. A binding packed for
-`net11.0-ios27.2` needs a .NET 11 app: a `net10.0` app gets `NU1201`.
+`net11.0-ios27.2` needs a .NET 11 app: a `net10.0` app gets `NU1202`.
 
 Keep your app's TFM **versionless** (`net10.0-ios`, `net11.0-ios`). The workload then builds it against
 the platform version that its own Xcode supports. Pinning an app to an older platform version selects an
@@ -131,7 +132,7 @@ But the **device requirement is unchanged**: your app's deployment target can st
 You cannot freely dial the Apple SDK below what the .NET band's workload ships. The .NET 10
 iOS workload for Xcode 26.3 ships iOS 26 SDK packs (the tested install has `net10.0_26.0` and
 `net10.0_26.2`, but no `net10.0_18.0`). The .NET 10 workload for Xcode 27.2 ships `net10.0_26.0` and
-`net10.0_27.2` (no `26.2`), and the .NET 11 workload ships only `net11.0_27.2`. So in practice these two axes move together: choosing **.NET 10** brings the
+`net10.0_27.2` (no `26.2`), and the .NET 11 workload builds only `net11.0_27.2` for .NET 11 (it also carries a `net10.0_26.0` pack that requires Xcode 26.0; see [Keep .NET 11 out of a .NET 10 build](Choosing-a-Toolchain#keep-net-11-out-of-a-net-10-build)). So in practice these two axes move together: choosing **.NET 10** brings the
 **iOS 26 SDK** along with it. (This is why the older-Apple-SDK row above fails: even the .NET band
 being correct isn't enough — the platform version must clear the bar too.)
 

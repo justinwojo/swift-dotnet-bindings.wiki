@@ -122,9 +122,11 @@ Apple framework bindings work with both runtime modes:
 > **TODO(owner):** the `SwiftBindings.Apple.*` packages target `net10.0`. State whether they are supported in .NET 11 apps (CoreCLR on iOS and tvOS) in <sdk-version>, and whether packages built against the iOS 27 SDK are published, before this page ships.
 
 ```bash
-dotnet build -f net10.0-ios26.2
+dotnet build
 dotnet run
 ```
+
+Keep the app on a versionless TFM (`net10.0-ios`). An app TFM pinned to `26.2` fails on .NET 10 + Xcode 27.2 with `NETSDK1140`, because that workload doesn't install the 26.2 platform.
 
 ---
 
@@ -193,10 +195,12 @@ Apple framework bindings use .NET's Target Framework Moniker (TFM) system to sup
 
 | TFM | Platform | Notes |
 |-----|----------|-------|
-| `net10.0-ios26.2` | iPhone and iPad | Includes Simulator (dev) and Device (release) |
-| `net10.0-macos26.2` | macOS desktop | Native macOS apps |
-| `net10.0-maccatalyst26.2` | Mac Catalyst | iPad apps running on Mac |
-| `net10.0-tvos26.2` | Apple TV | tvOS apps |
+| `net10.0-ios` | iPhone and iPad | Includes Simulator (dev) and Device (release) |
+| `net10.0-macos` | macOS desktop | Native macOS apps |
+| `net10.0-maccatalyst` | Mac Catalyst | iPad apps running on Mac |
+| `net10.0-tvos` | Apple TV | tvOS apps |
+
+Keep app TFMs versionless, as above: the workload then builds the app against the platform version its own Xcode supports. A `26.2` app TFM fails with `NETSDK1140` on the .NET 10 workload for Xcode 27.2.
 
 > **CPU architectures.** Each package ships both `arm64` (Apple Silicon) and `x86_64` (Intel) native slices, so the same TFM works on both Mac generations and on Intel simulators with no extra configuration. The one caveat: `net10.0-maccatalyst` apps on Intel default to the Mono interpreter. See [CPU Architectures](Known-Limitations#cpu-architectures-apple-silicon-and-intel-x86_64).
 
@@ -207,7 +211,7 @@ When a framework supports multiple platforms (like CryptoKit on iOS, macOS, Mac 
 ```xml
 <!-- Your app project -->
 <PropertyGroup>
-  <TargetFramework>net10.0-ios26.2</TargetFramework>
+  <TargetFramework>net10.0-ios</TargetFramework>
 </PropertyGroup>
 
 <ItemGroup>
@@ -270,7 +274,7 @@ The `SwiftAppleFrameworkTarget` item tells the SDK to resolve the framework from
 > | .NET 10 + Xcode 27.2 | `net10.0-ios27.2`, `net10.0-macos27.2`, … (`26.2` isn't installed by this workload and fails with `NETSDK1140`) |
 > | .NET 11 + Xcode 27.2 | `net11.0-ios27.2`, `net11.0-macos27.2`, … (the only platform version the .NET 11 workloads build) |
 >
-> `dotnet new swift-binding -n MyFramework --appleFramework HealthKit` (add `--framework net11.0` for .NET 11) writes a project with versionless TFMs for all four platforms. A package labelled `27.2` can only be restored by apps whose workload has the 27.2 platform. See [Choosing .NET and Xcode](Choosing-a-Toolchain).
+> `dotnet new swift-binding -n MyFramework --appleFramework HealthKit` (add `--framework net11.0` for .NET 11) writes a project with versionless TFMs for all four platforms. A package labelled `27.2` can only be restored by apps whose workload has the 27.2 platform (on .NET 10 + Xcode 26.3 the restore fails with `NU1202`). See [Choosing .NET and Xcode](Choosing-a-Toolchain).
 
 On .NET 10 + Xcode 27.2, replace the versionless TFMs with `27.2` ones, for example `net10.0-ios27.2;net10.0-macos27.2;net10.0-maccatalyst27.2;net10.0-tvos27.2`. On .NET 11 the versionless TFMs already mean 27.2.
 

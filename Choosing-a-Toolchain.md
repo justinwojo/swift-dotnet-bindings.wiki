@@ -59,6 +59,8 @@ This is the pairing from earlier releases, and nothing about it changes in <sdk-
    xcodebuild -version        # should print Xcode 26.3
    ```
 
+   Or select it for one shell or CI job only: `export DEVELOPER_DIR=/Applications/Xcode-26.3.app/Contents/Developer`.
+
 2. **Pin the SDK and workload set** with a `global.json` at the root of your repository, beside the solution. It applies to the binding projects and to the apps under it:
 
    ```json
@@ -80,6 +82,8 @@ This is the pairing from earlier releases, and nothing about it changes in <sdk-
    dotnet workload --info          # check the workload set version
    ```
 
+   Until the install has run, `dotnet workload --info` reports `Workload version 10.0.107, which was specified in …/global.json, was not found`. Afterwards it reports `Workload version: 10.0.107`.
+
 4. **Create or keep the binding project on `net10.0`**. The template's default is `net10.0`, so nothing changes for a new project:
 
    ```bash
@@ -94,7 +98,7 @@ This is the pairing from earlier releases, and nothing about it changes in <sdk-
    </Project>
    ```
 
-5. **Keep apps on a versionless `net10.0-<platform>` TFM**, so the workload builds them against the platform version that its own Xcode supports. An app pinned to an older platform version (`net10.0-ios26.0`, say) selects that older platform pack, which expects the Xcode it was built for.
+5. **Keep apps on a versionless `net10.0-<platform>` TFM**, so the workload builds them against the platform version that its own Xcode supports. An app pinned to an older platform version selects that older platform pack, which expects the Xcode it was built for. For example, `net10.0-ios26.0` fails on both .NET 10 pairings with `This version of .NET for iOS (26.0.11017) requires Xcode 26.0`. Set the app's `<SupportedOSPlatformVersion>` to at least the bindings' floor (`15.0` on iOS). The .NET 10.0.107 `dotnet new ios` template writes `13.0`, which warns `SWIFTBIND011`.
 
 **One thing to know about this pairing:** no patched .NET 10 runtime pairs with Xcode 26.x. The runtime fix for [GHSA-p3jp-9v83-76w9](https://github.com/advisories/GHSA-p3jp-9v83-76w9) (runtime 10.0.14 or later) first ships in workload sets that need Xcode 27.1 or later. A NativeAOT publish on this pairing therefore restores an affected Microsoft package, and NuGet reports `NU1903`, which fails the build under `TreatWarningsAsErrors`. The advisory concerns Microsoft's runtime, not Swift Bindings. Whether to accept the warning or move to Xcode 27.2 is your call. If you accept it, suppress only that advisory:
 
@@ -127,7 +131,7 @@ Use this pairing when you need the iOS 27 SDK, for example to bind a framework t
 
 Differences from Xcode 26.3:
 
-- **iOS and Mac Catalyst apps need a scene manifest.** The Xcode 27.2 workloads (both .NET 10 and .NET 11) fail an iOS or Mac Catalyst app whose `Info.plist` has no `UIApplicationSceneManifest`, with `MT7199`. This comes from the workload, not from Swift Bindings. Add a scene manifest to the app.
+- **iOS and Mac Catalyst apps need a scene manifest.** The Xcode 27.2 workloads (both .NET 10 and .NET 11) fail an iOS or Mac Catalyst app whose `Info.plist` has no `UIApplicationSceneManifest`, with `MT7199`. This comes from the workload, not from Swift Bindings. Add a scene manifest to the app. A new app from this workload's `dotnet new ios` template already has one.
 - **Binding an Apple framework yourself.** A versionless `net10.0-ios` library compiles against the 26.0 reference assemblies, while the framework's API is read from the iOS 27.2 SDK. Use a versioned `net10.0-ios27.2` TFM for an Apple-framework binding on this pairing, which is what the release gates do. The 26.2 platform version used on Xcode 26.3 isn't installed by this workload and fails restore with `NETSDK1140`. A package labelled `net10.0-ios27.2` can only be restored by apps on a workload that has the 27.2 platform. See [Apple Frameworks](Apple-Frameworks#binding-apple-frameworks-yourself).
 - **NativeAOT.** TODO(owner): the earlier .NET 10 / Xcode 27.0 and 27.1 workloads hit an upstream trimming regression (IL2037 on explicit interface properties of `NSObject` subclasses) during NativeAOT publish. State whether the 27.2 workload (`10.0.404`) passes the NativeAOT gates before this page ships. Mono AOT device builds were not affected.
 
@@ -156,13 +160,13 @@ What is different on .NET 11:
 - **Higher minimum OS on two platforms.** The .NET 11 workloads require macOS 14 and Mac Catalyst 17. A binding generated for `net11.0-macos` declares a deployment floor of `14.0`, and one for `net11.0-maccatalyst` declares `17.0`. iOS and tvOS stay at `15.0`.
 - **A few members may refuse on the interpreter.** Swift Bindings routes a binding's Swift-convention calls through native bridges that the interpreter can run. A member whose call can't be routed that way throws `SwiftTransitionUnsupportedException` (a `PlatformNotSupportedException`) on Mono and on the CoreCLR interpreter, before any native code runs, and works unchanged on NativeAOT. The build lists those members as `SWIFTBIND130` warnings. The same guard applies to .NET 10 Mono apps.
 - **Apps check the bindings they reference.** A .NET 11 iOS, tvOS or Mac Catalyst app (Debug or Release, but not a NativeAOT publish) and a .NET 10 Mono app run a check on every referenced binding. A binding that carries Swift calls those engines can mishandle, without the evidence a current SDK records, fails the app build with `SWIFTBIND132`. Regenerate the binding with <sdk-version>, or update the package. See [Troubleshooting](Troubleshooting#swiftbind132-a-referenced-binding-was-refused).
-- **Your binding's audience changes.** A binding project on `net11.0-*` packs as `net11.0-<platform>27.2`, which .NET 10 apps cannot restore (`NU1201`). If you publish a binding for others, consider who is still on .NET 10 before you move it.
+- **Your binding's audience changes.** A binding project on `net11.0-*` packs as `net11.0-<platform>27.2`, which .NET 10 apps cannot restore (`NU1202` for a package reference, `NU1201` for a project reference). If you publish a binding for others, consider who is still on .NET 10 before you move it.
 
-> **TODO(owner):** can a .NET 11 app consume a `net10.0` binding package, both third-party bindings packed with <sdk-version> and the pre-built `SwiftBindings.Apple.*` packages? NuGet accepts it, `SwiftBindings.Runtime` and `SwiftBindings.Apple` ship only `net10.0` assets and are consumed this way, and old binding packages restore and compile in .NET 11 apps. Confirm the runtime coverage before telling binding authors they can publish one `net10.0` package for both audiences.
+A .NET 11 app can reference a `net10.0` binding package: NuGet accepts it, and the app runs it on CoreCLR in Debug (interpreter) and Release (ReadyToRun). A binding packed with <sdk-version> is checked when the app builds. A package built with an earlier release, including the `SwiftBindings.Apple.*` 26.2.x packages, carries no transition evidence and brings `SwiftBindings.Runtime` 0.20.x, so the app builds without that check. Its Swift-convention members are not guarded against the interpreter. If you publish one `net10.0` binding for both audiences, pack it with <sdk-version>.
 
 ## Keep .NET 11 out of a .NET 10 build
 
-Installing the .NET 11 SDK on a machine changes what `dotnet` picks by default: without a `global.json`, every project builds with the newest SDK. The .NET 11 SDK carries its own .NET 10 Apple platform packs, which expect Xcode 26.0, not the workload set you chose. If you have .NET 11 installed for one project and want another to stay on .NET 10:
+Installing the .NET 11 SDK on a machine changes what `dotnet` picks by default: without a `global.json`, every project builds with the newest SDK and its workload set. The .NET 11 iOS workload carries one .NET 10 platform pack, `net10.0_26.0`, which requires Xcode 26.0. So a .NET 10 **app** in a directory with no `global.json` stops building on Xcode 26.3 and 27.2 alike, with `This version of .NET for iOS (26.0.11017) requires Xcode 26.0`. A .NET 10 **binding project** builds without any error, but on the .NET 11 SDK and that pack rather than the workload set you chose. If you have .NET 11 installed for one project and want another to stay on .NET 10:
 
 - Put a `global.json` with `version` and `workloadVersion` (as above) at the root of every .NET 10 repository.
 - Check what a directory resolves to with `dotnet --version` and `dotnet workload --info`.
