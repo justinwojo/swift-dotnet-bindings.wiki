@@ -36,7 +36,7 @@ own APIs require.)
 | Pairing | Binding TFM (versionless project) | iOS / tvOS / Mac Catalyst runtime | Deployment floors (iOS / tvOS / Catalyst / macOS) |
 |---|---|---|---|
 | .NET 10 + Xcode 26.3 | `net10.0-<platform>26.0` | Mono; NativeAOT when published with `PublishAot` | 15.0 / 15.0 / 15.0 / 12.0 |
-| .NET 10 + Xcode 27.2 | `net10.0-<platform>26.0` | Mono; NativeAOT when published with `PublishAot` (TODO(owner): NativeAOT status on this workload) | 15.0 / 15.0 / 15.0 / 12.0 |
+| .NET 10 + Xcode 27.2 | `net10.0-<platform>26.0` | Mono; NativeAOT when published with `PublishAot` | 15.0 / 15.0 / 15.0 / 12.0 |
 | .NET 11 + Xcode 27.2 | `net11.0-<platform>27.2` | CoreCLR: interpreter in Debug, ReadyToRun in Release; NativeAOT when published with `PublishAot` | 15.0 / 15.0 / 17.0 / 14.0 |
 
 macOS runs on CoreCLR in every pairing. Debug and Release builds are both supported in every
