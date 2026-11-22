@@ -8,13 +8,15 @@ When you run `dotnet pack` on a binding project, the SDK produces a `.nupkg` con
 
 | Contents | NuGet Path | Purpose |
 |----------|-----------|---------|
-| C# bindings DLL | `lib/net10.0-ios26.2/` | Managed assembly with P/Invoke declarations and type wrappers |
-| ObjC companion DLL *(mixed frameworks only)* | `lib/net10.0-ios26.2/` | bgen-compiled managed binding for the framework's Objective-C surface, embedded automatically so a single `PackageReference` delivers both the Swift and ObjC APIs (no separate companion package) |
+| C# bindings DLL | `lib/net10.0-ios26.0/` | Managed assembly with P/Invoke declarations and type wrappers |
+| ObjC companion DLL *(mixed frameworks only)* | `lib/net10.0-ios26.0/` | bgen-compiled managed binding for the framework's Objective-C surface, embedded automatically so a single `PackageReference` delivers both the Swift and ObjC APIs (no separate companion package) |
 | Source xcframework | `runtimes/ios-arm64/native/MyLibrary.xcframework/` | Original Swift library (device + simulator slices) |
 | Wrapper xcframework | `runtimes/ios-arm64/native/MyLibrarySwiftBindings.xcframework/` | Compiled Swift wrapper (async, constructors, protocol dispatch) |
 | Bridge xcframework | `runtimes/ios-arm64/native/MyLibraryBridge.xcframework/` | SwiftUI bridge (only present if SwiftUI views were detected) |
-| Module database | `buildTransitive/net10.0-ios26.2/MyLibraryDatabase.xml` | Cross-module type resolution for downstream binding projects |
-| Consumer .targets | `buildTransitive/net10.0-ios26.2/MyLibrary.Swift.iOS.targets` | Injects `NativeReference` items so consumers get native frameworks automatically |
+| Module database | `buildTransitive/net10.0-ios26.0/MyLibraryDatabase.xml` | Cross-module type resolution for downstream binding projects |
+| Consumer .targets | `buildTransitive/net10.0-ios26.0/MyLibrary.Swift.iOS.targets` | Injects `NativeReference` items so consumers get native frameworks automatically |
+
+The `lib/` and `buildTransitive/` folder is the binding's target framework as the workload labels it: a versionless `net10.0-ios` binding packs as `net10.0-ios26.0` on both .NET 10 pairings, a binding pinned to a platform version (an Apple-framework binding on `net10.0-ios27.2`, say) packs under that version, and a `net11.0-ios` binding packs as `net11.0-ios27.2`. See [Choosing .NET and Xcode](Choosing-a-Toolchain#which-apple-sdk-the-binding-is-generated-against).
 
 There is **one** `runtimes/` RID per platform — `ios-arm64`, `osx-arm64`, `tvos-arm64`, or `maccatalyst-arm64`. An `x86_64` consumer (`iossimulator-x64`, `osx-x64`, …) is served from that same tree: when the source xcframework includes an `x86_64` slice, the wrapper in that folder is a fat `arm64+x86_64` binary. The pack never creates `runtimes/iossimulator-x64` (or the other x64 RID folders).
 
