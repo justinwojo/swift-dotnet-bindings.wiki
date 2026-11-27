@@ -238,6 +238,7 @@ Both method signatures and properties use idiomatic C# types.
 | `Decimal` | `Foundation.NSDecimalNumber` |
 | `UnsafeMutableRawBufferPointer` | `Span<byte>` (sync parameters; not returns or escaping/async positions) |
 | `UnsafeRawBufferPointer` | `ReadOnlySpan<byte>` (same scope) |
+| `AnyObject` | `object` (see [`AnyObject`](#anyobject) below) |
 
 ```swift
 // Swift
@@ -250,6 +251,26 @@ public var title: String { get }
 public IReadOnlyList<Result> Search(string query, nint limit) { ... }
 public string Title { get; }
 ```
+
+### `AnyObject`
+
+A parameter, return value, property, subscript or initializer parameter typed `AnyObject` (or `AnyObject & Sendable`) is `object` in C#. You can pass:
+
+- an instance of a generated Swift class, or of a C# class that derives from one;
+- an Objective-C object (any `NSObject`);
+- a value that an `AnyObject` member returned.
+
+Anything else throws `ArgumentException` before the call reaches Swift, including a plain C# object, a `string`, a generated Swift struct, and a Core Foundation wrapper such as a `CGColor`. `null` throws `ArgumentNullException`, and a disposed object throws `ObjectDisposedException`.
+
+A returned `AnyObject` is an opaque `object` that holds the Swift reference. It is not an instance of the generated class, so it can't be cast to one. Pass it back to any `AnyObject` member, and Swift receives the same instance. Dispose it when you are done with it:
+
+```csharp
+object item = cache.Lookup("key");
+try { other.Store(item); }
+finally { (item as IDisposable)?.Dispose(); }
+```
+
+`AnyObject?`, and collections or closures of `AnyObject`, are not bound yet. See [Known Limitations](Known-Limitations#anyobject-inside-optionals-collections-and-closures).
 
 ---
 

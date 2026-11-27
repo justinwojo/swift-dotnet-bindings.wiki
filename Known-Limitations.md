@@ -159,6 +159,10 @@ The exception is an existential of an **`@objc`** protocol. That existential has
 
 **Impact**: Rare — it needs a protocol marked `@objc` *and* a container/tuple/closure/async position. Pure-Swift protocol existentials in containers are supported, and exercised by the runtime test suite on both Mono and NativeAOT.
 
+### `AnyObject` inside optionals, collections and closures
+
+A bare `AnyObject` parameter, return or property binds as `object` (see [How Bindings Map — `AnyObject`](How-Bindings-Map#anyobject)). Wrapped shapes are not bound yet: `AnyObject?`, `[AnyObject]`, `[String: AnyObject]`, `Set<AnyObject>`, and closures that take or return `AnyObject`. A member whose signature uses one is left out of the binding, and `binding-report.json` lists it. The workaround is a small Swift shim that takes or returns a bare `AnyObject`, or a concrete class type, in place of the wrapped shape.
+
 ### `[String: Any]` and other `Any`-typed containers
 
 Swift's `Any` is a type-erased box whose contents are only knowable at runtime, and the generator has no faithful C# projection for it inside a container. A parameter or return of `[String: Any]` (or `[Any]`, or `Any?`) is therefore recorded as `AnyTypeFallback` and the member is dropped rather than projected as, say, `Dictionary<string, object>` — a C# `object` would have to be unboxed back into a Swift existential on the other side, and the generator cannot know what to unbox it to. This is a deliberate scope boundary, not a defect: it is the same reasoning behind the other `Any`-family drops in `binding-report.json`.
