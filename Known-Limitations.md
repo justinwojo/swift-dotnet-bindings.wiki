@@ -125,6 +125,22 @@ On the Mono runtime (iOS Simulator), `SafeHandle` references may not be preserve
 
 The generator works around this with singleton detection and `IntPtr` + manual ARC retain/release for async instance methods. This is transparent to consumers.
 
+## `Enum.GetValues` on an enum nested in a generic class (Mono Only)
+
+On Mono (the iOS and tvOS simulators, Mac Catalyst on .NET 10, and Mono AOT on device), `Enum.GetValues` throws `InvalidCastException` for any C# enum declared inside a generic class. Both `Enum.GetValues<T>()` and `Enum.GetValues(typeof(T))` throw. Plain C# code fails the same way, so this is not specific to bindings. CoreCLR and NativeAOT are not affected.
+
+Bindings declare such enums in one place: the `CaseTag` of a Swift enum that is generic, or that is declared inside a generic Swift type. For example, `Result<T>.CaseTag` (see [How Bindings Map — Enums with associated values](How-Bindings-Map#enums-with-associated-values)) and `Box<T>.State.CaseTag`. `Tag`, comparisons, `switch`, `ToString()` and `Enum.GetNames` all work. Only enumerating the values fails.
+
+**Workaround:** read the values as their underlying type, which works on every runtime:
+
+```csharp
+var cases = ((uint[])Enum.GetValuesAsUnderlyingType<Result<int>.CaseTag>())
+    .Select(v => (Result<int>.CaseTag)v)
+    .ToArray();
+```
+
+`CaseTag` is always backed by `uint`.
+
 ## Generator Limitations
 
 These are specific gaps in what the generator can represent, even for otherwise supported types:

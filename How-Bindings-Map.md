@@ -128,7 +128,7 @@ public partial class Result<T> : ISwiftObject, IDisposable
 }
 ```
 
-Switch on `Tag` to branch by case, or call the `TryGet…` extractor for the case you expect — it returns `false` (and a default `value`) when the instance holds a different case. Cases without a payload get a static instance instead of a factory method.
+Switch on `Tag` to branch by case, or call the `TryGet…` extractor for the case you expect — it returns `false` (and a default `value`) when the instance holds a different case. Cases without a payload get a static instance instead of a factory method. On Mono, `Enum.GetValues` throws for a `CaseTag` nested in a generic class such as `Result<T>`; see [Known Limitations](Known-Limitations#enumgetvalues-on-an-enum-nested-in-a-generic-class-mono-only) for the workaround.
 
 ### Raw representable enums
 
