@@ -10,20 +10,21 @@ When you run `dotnet pack` on a binding project, the SDK produces a `.nupkg` con
 |----------|-----------|---------|
 | C# bindings DLL | `lib/net10.0-ios26.0/` | Managed assembly with P/Invoke declarations and type wrappers |
 | ObjC companion DLL *(mixed frameworks only)* | `lib/net10.0-ios26.0/` | bgen-compiled managed binding for the framework's Objective-C surface, embedded automatically so a single `PackageReference` delivers both the Swift and ObjC APIs (no separate companion package) |
-| Source xcframework | `runtimes/ios-arm64/native/MyLibrary.xcframework/` | Original Swift library (device + simulator slices) |
-| Wrapper xcframework | `runtimes/ios-arm64/native/MyLibrarySwiftBindings.xcframework/` | Compiled Swift wrapper (async, constructors, protocol dispatch) |
-| Bridge xcframework | `runtimes/ios-arm64/native/MyLibraryBridge.xcframework/` | SwiftUI bridge (only present if SwiftUI views were detected) |
+| Source xcframework | `native/net10.0-ios26.0/MyLibrary.xcframework/` | Original Swift library (device + simulator slices) |
+| Wrapper xcframework | `native/net10.0-ios26.0/MyLibrarySwiftBindings.xcframework/` | Compiled Swift wrapper (async, constructors, protocol dispatch) |
+| Bridge xcframework | `native/net10.0-ios26.0/MyLibraryBridge.xcframework/` | SwiftUI bridge (only present if SwiftUI views were detected) |
 | Module database | `buildTransitive/net10.0-ios26.0/MyLibraryDatabase.xml` | Cross-module type resolution for downstream binding projects |
-| Consumer .targets | `buildTransitive/net10.0-ios26.0/MyLibrary.Swift.iOS.targets` | Injects `NativeReference` items so consumers get native frameworks automatically |
+| Consumer .targets | `buildTransitive/net10.0-ios26.0/MyLibrary.Swift.iOS.targets` | Injects `NativeReference` items for the same folder's `native/` frameworks, so consumers get them automatically |
+| Copy declaration | `buildTransitive/net10.0-ios26.0/MyLibrary.Swift.iOS.props` | Records the toolchain this copy was built on; the consuming app's build checks it |
 
-The `lib/` and `buildTransitive/` folder is the binding's target framework as the workload labels it: a versionless `net10.0-ios` binding packs as `net10.0-ios26.0` on both .NET 10 pairings, a binding pinned to a platform version (an Apple-framework binding on `net10.0-ios27.2`, say) packs under that version, and a `net11.0-ios` binding packs as `net11.0-ios27.2`. See [Choosing .NET and Xcode](Choosing-a-Toolchain#which-apple-sdk-the-binding-is-generated-against).
+The `lib/`, `buildTransitive/` and `native/` folder is the binding's target framework as the workload labels it: a versionless `net10.0-ios` binding packs as `net10.0-ios26.0` on both .NET 10 pairings, a binding pinned to a platform version (an Apple-framework binding on `net10.0-ios27.2`, say) packs under that version, and a `net11.0-ios` binding packs as `net11.0-ios27.2`. See [Choosing .NET and Xcode](Choosing-a-Toolchain#which-apple-sdk-the-binding-is-generated-against). The three folders of one target framework make up one **copy** of the binding. A package from a single `dotnet pack` holds one copy per platform; a merged package holds one per toolchain (see [One package for every toolchain](#one-package-for-every-toolchain)).
 
-There is **one** `runtimes/` RID per platform — `ios-arm64`, `osx-arm64`, `tvos-arm64`, or `maccatalyst-arm64`. An `x86_64` consumer (`iossimulator-x64`, `osx-x64`, …) is served from that same tree: when the source xcframework includes an `x86_64` slice, the wrapper in that folder is a fat `arm64+x86_64` binary. The pack never creates `runtimes/iossimulator-x64` (or the other x64 RID folders).
+The natives are not split by runtime identifier, and nothing ships under `runtimes/`. An `x86_64` consumer (`iossimulator-x64`, `osx-x64`, …) uses the same `native/` folder: when the source xcframework includes an `x86_64` slice, the wrapper is a fat `arm64+x86_64` binary.
 
 Two pack shapes differ from the table above:
 
 - **Static source + wrapper.** If the source library is a static archive *and* a wrapper was produced, the source xcframework is **dropped** from the nupkg (the wrapper is the sole native carrier) so the ObjC runtime does not register the same class twice.
-- **Pure Objective-C.** The native bits ship as `lib/<tfm>/{Assembly}.resources[.zip]`. There is no `runtimes/` tree and no `buildTransitive` consumer `.targets` (`SWIFTBIND074` if that sidecar is missing).
+- **Pure Objective-C.** The native bits ship as `lib/<tfm>/{Assembly}.resources[.zip]`. There is no `native/` folder and no `buildTransitive` consumer `.targets` (`SWIFTBIND074` if that sidecar is missing).
 
 ---
 
@@ -214,6 +215,83 @@ dotnet pack FeatureModule.Swift.iOS --no-build -c Release /p:Version=2.5.0 -o pa
 ### Dependency declaration
 
 Use `<ProjectReference>` alone for sibling binding projects in the same solution — the SDK auto-discovers the sibling's xcframework and wires it through the generator, wrapper compiler, and `dotnet pack` (transitive `<PackageReference>`) automatically. Use `<SwiftFrameworkDependency>` with `PackageId` and `PackageVersion` for external pre-built xcframeworks (and without metadata for internal helpers that won't be published). See [Multi-Framework Libraries](Multi-Framework-Libraries) for the full dependency guide.
+
+---
+
+## One package for every toolchain
+
+A package from one `dotnet pack` carries the copy built on that pairing. A .NET 10 + Xcode 27.2 app or a .NET 11 app can use a .NET 10 + Xcode 26.3 copy, but then it gets that older copy's API and native frameworks. A .NET 10 app can't restore a .NET 11 copy at all. To serve all three pairings from one package version, pack one **contribution** on each pairing and merge the contributions. The merged package carries one copy per pairing, and each app gets the copy built for its toolchain.
+
+### 1. Pack one contribution per pairing
+
+Every contribution must come from the same source, with the same package id, version and metadata, and the same `SwiftBindings.Sdk` version. Each pairing packs its own explicitly versioned target frameworks:
+
+| Pairing | iOS copy | Other platforms |
+|---|---|---|
+| .NET 10 + Xcode 26.3 | `net10.0-ios26.0` | `net10.0-maccatalyst26.0`, `net10.0-macos26.0`, `net10.0-tvos26.0` |
+| .NET 10 + Xcode 27.2 | `net10.0-ios27.2` | `net10.0-maccatalyst27.2`, … |
+| .NET 11 + Xcode 27.2 | `net11.0-ios27.2` | `net11.0-maccatalyst27.2`, … |
+
+Label the oldest copy `26.0`, not `26.2`. A versionless `net10.0-ios` class library restores the 26.0 platform on every .NET 10 workload, so a package whose oldest copy is newer fails its restore with `NU1202`. On .NET 10 + Xcode 27.2, name `27.2` explicitly. A versionless project there still packs as `26.0`, which clashes with the Xcode 26.3 copy, and an Apple-framework binding refuses to pack that way (`SWIFTBIND137`).
+
+Let each pairing pass its own list by keeping the target frameworks in a property of your own, in place of `<TargetFramework>`:
+
+```xml
+<PropertyGroup>
+  <BindingTargetFrameworks Condition="'$(BindingTargetFrameworks)' == ''">net10.0-ios</BindingTargetFrameworks>
+  <TargetFrameworks>$(BindingTargetFrameworks)</TargetFrameworks>
+</PropertyGroup>
+```
+
+Run each pack on its pairing, in its own CI job or checkout with that pairing's `global.json` and Xcode (see [Choosing .NET and Xcode](Choosing-a-Toolchain)). Start from a clean `bin/` and `obj/`:
+
+```bash
+# .NET 10 + Xcode 26.3
+dotnet pack -c Release -p:BindingTargetFrameworks=net10.0-ios26.0 -p:Version=2.5.0 -o contributions/net10-xcode26
+# .NET 10 + Xcode 27.2
+dotnet pack -c Release -p:BindingTargetFrameworks=net10.0-ios27.2 -p:Version=2.5.0 -o contributions/net10-xcode27
+# .NET 11 + Xcode 27.2
+dotnet pack -c Release -p:BindingTargetFrameworks=net11.0-ios27.2 -p:Version=2.5.0 -o contributions/net11-xcode27
+```
+
+For more than one platform, quote the list: `'-p:BindingTargetFrameworks="net10.0-ios26.0;net10.0-maccatalyst26.0"'`. Don't sign the contributions. The merge refuses signed packages, so sign the merged package instead.
+
+### 2. Merge the contributions
+
+Run the merge from the binding project. This example runs it on .NET 10 + Xcode 26.3, with that pairing's target framework:
+
+```bash
+dotnet msbuild MyLibrary.Swift.iOS.csproj -restore -t:SwiftBindingsMergePackages \
+  -p:BindingTargetFrameworks=net10.0-ios26.0 \
+  '-p:SwiftBindingsMergeContributions="contributions/net10-xcode26/MyLibrary.Swift.iOS.2.5.0.nupkg;contributions/net10-xcode27/MyLibrary.Swift.iOS.2.5.0.nupkg;contributions/net11-xcode27/MyLibrary.Swift.iOS.2.5.0.nupkg"' \
+  '-p:SwiftBindingsMergeTargetFrameworks="net10.0-ios26.0;net10.0-ios27.2;net11.0-ios27.2"' \
+  -p:SwiftBindingsMergeOutput=packages
+```
+
+The inner double quotes keep MSBuild from splitting the lists at their semicolons, and the outer single quotes keep the shell from removing them. `SwiftBindingsMergeTargetFrameworks` is the full list of copies the merged package must carry, and the contributions must carry each one exactly once. The merge writes `MyLibrary.Swift.iOS.2.5.0.nupkg` to `SwiftBindingsMergeOutput` (by default the project's `PackageOutputPath`). That directory must not hold one of the contributions, since the merged package has the same file name.
+
+The merge fails with `SWIFTBIND138` when the contributions don't make one package, and its message says what differs. It also checks that each newer copy keeps everything an older copy of the same platform offers: every public type and member, every native export, the value of every constant and default parameter, and the Swift declaration behind every C# name. A class library compiles against the oldest copy, while the app that uses the library runs its own newer copy, so anything a newer copy drops or changes would break that library at run time. The merged package then goes through the same transition check as a pack (`SWIFTBIND133`). A path inside the package that is too long for a Visual Studio restore on Windows is a warning (`SWIFTBIND140`). Set `-p:SwiftBindingsMergeRequireWindowsPathBudget=true` to make it an error.
+
+### 3. How an app picks its copy
+
+NuGet takes the nearest target framework the package carries, with no setting on the consumer's side:
+
+| Consumer | Copy |
+|---|---|
+| `net10.0-ios` app on .NET 10 + Xcode 26.3 | `net10.0-ios26.0` |
+| `net10.0-ios` app on .NET 10 + Xcode 27.2 | `net10.0-ios27.2` |
+| `net11.0-ios` app on .NET 11 + Xcode 27.2 | `net11.0-ios27.2` |
+| versionless `net10.0-ios` class library | `net10.0-ios26.0` to compile against. The app that references the library still embeds its own copy. |
+
+The build log names the copy each package resolved, for example `SwiftBindings copy: MyLibrary.Swift.iOS 2.5.0 -> net10.0-ios27.2 (built on …)`. When the package has no copy for the app's toolchain, the app uses the nearest older copy and the build reports it as message `SWIFTBIND139`. That happens, for example, when a .NET 11 app references a package with only .NET 10 copies. To make that an error, set:
+
+```xml
+<PropertyGroup>
+  <SwiftBindingsRequireExactCopy>true</SwiftBindingsRequireExactCopy>
+</PropertyGroup>
+```
+
+If the build resolves the binding assembly from one copy and the consumer targets from another, it fails with `SWIFTBIND136` rather than link one toolchain's natives under another toolchain's assembly. Restore again. If the error persists, the package is malformed: repack it with the current SDK or merge it with `SwiftBindingsMergePackages`.
 
 ---
 
