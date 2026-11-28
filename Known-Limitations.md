@@ -129,7 +129,7 @@ The generator works around this with singleton detection and `IntPtr` + manual A
 
 On Mono (the iOS and tvOS simulators, Mac Catalyst on .NET 10, and Mono AOT on device), `Enum.GetValues` throws `InvalidCastException` for any C# enum declared inside a generic class. Both `Enum.GetValues<T>()` and `Enum.GetValues(typeof(T))` throw. Plain C# code fails the same way, so this is not specific to bindings. CoreCLR and NativeAOT are not affected.
 
-Bindings declare such enums in one place: the `CaseTag` of a Swift enum that is generic, or that is declared inside a generic Swift type. For example, `Result<T>.CaseTag` (see [How Bindings Map — Enums with associated values](How-Bindings-Map#enums-with-associated-values)) and `Box<T>.State.CaseTag`. `Tag`, comparisons, `switch`, `ToString()` and `Enum.GetNames` all work. Only enumerating the values fails.
+In bindings, this affects only the `CaseTag` of a Swift enum that is generic or declared inside a generic Swift type, such as `Result<T>.CaseTag` (see [How Bindings Map — Enums with associated values](How-Bindings-Map#enums-with-associated-values)) or `Box<T>.State.CaseTag`. `Tag`, comparisons, `switch`, `ToString()`, and `Enum.GetNames` all work. Only enumerating the values fails.
 
 **Workaround:** read the values as their underlying type, which works on every runtime:
 

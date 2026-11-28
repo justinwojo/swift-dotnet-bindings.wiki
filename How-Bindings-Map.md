@@ -128,7 +128,7 @@ public partial class Result<T> : ISwiftObject, IDisposable
 }
 ```
 
-Switch on `Tag` to branch by case, or call the `TryGet…` extractor for the case you expect — it returns `false` (and a default `value`) when the instance holds a different case. Cases without a payload get a static instance instead of a factory method. On Mono, `Enum.GetValues` throws for a `CaseTag` nested in a generic class such as `Result<T>`; see [Known Limitations](Known-Limitations#enumgetvalues-on-an-enum-nested-in-a-generic-class-mono-only) for the workaround.
+Switch on `Tag` to branch by case, or call the `TryGet…` extractor for the case you expect. It returns `false` (and a default `value`) when the instance holds a different case. Cases without a payload get a static instance instead of a factory method. On Mono, `Enum.GetValues` throws for a `CaseTag` nested in a generic class such as `Result<T>`. See [Known Limitations](Known-Limitations#enumgetvalues-on-an-enum-nested-in-a-generic-class-mono-only) for the workaround.
 
 ### Raw representable enums
 
@@ -254,11 +254,11 @@ public string Title { get; }
 
 ### `AnyObject`
 
-A parameter, return value, property, subscript or initializer parameter typed `AnyObject` (or `AnyObject & Sendable`) is `object` in C#. You can pass:
+A parameter, return value, property, or subscript typed as `AnyObject` (or `AnyObject & Sendable`) binds as `object` in C#, including initializer parameters. You can pass:
 
-- an instance of a generated Swift class, or of a C# class that derives from one;
-- an Objective-C object (any `NSObject`);
-- a value that an `AnyObject` member returned.
+- An instance of a generated Swift class, or a C# class that derives from one.
+- An Objective-C object (any `NSObject`).
+- A value returned by an `AnyObject` member.
 
 Anything else throws `ArgumentException` before the call reaches Swift, including a plain C# object, a `string`, a generated Swift struct, and a Core Foundation wrapper such as a `CGColor`. `null` throws `ArgumentNullException`, and a disposed object throws `ObjectDisposedException`.
 
@@ -270,7 +270,7 @@ try { other.Store(item); }
 finally { (item as IDisposable)?.Dispose(); }
 ```
 
-`AnyObject?`, and collections or closures of `AnyObject`, are not bound yet. See [Known Limitations](Known-Limitations#anyobject-inside-optionals-collections-and-closures).
+`AnyObject?` and collections or closures of `AnyObject` are not bound yet. See [Known Limitations](Known-Limitations#anyobject-inside-optionals-collections-and-closures).
 
 ---
 

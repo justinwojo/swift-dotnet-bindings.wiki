@@ -117,7 +117,7 @@ Swift-convention calls that Mono or the CoreCLR interpreter can mishandle now go
 
 ### Also in <sdk-version>
 
-Members typed `AnyObject` (`object` in C#) now work. In 0.20.x they read the wrong memory or refused a Swift class instance. They take a generated Swift class instance, a C# subclass of one, or an `NSObject`, and throw `ArgumentException` for anything else, such as a plain C# object, a `string` or a Core Foundation wrapper. See [How Bindings Map — `AnyObject`](How-Bindings-Map#anyobject).
+Members typed as `AnyObject` (`object` in C#) now work. In 0.20.x they read the wrong memory or rejected Swift class instances. They accept a generated Swift class instance, a C# subclass of one, or an `NSObject`, and throw `ArgumentException` for anything else, such as a plain C# object, a `string`, or a Core Foundation wrapper. See [How Bindings Map — `AnyObject`](How-Bindings-Map#anyobject).
 
 The generator accepts Xcode majors 26 and 27 without `SWIFTBIND055`. `SWIFTBIND010` now accepts `net11.0-*` targets as well as `net10.0-*`.
 
