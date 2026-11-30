@@ -4,8 +4,6 @@ Swift Bindings <sdk-version> supports three .NET and Xcode pairings. You do **no
 
 This page covers how to pick a pairing, how to hold a machine (and a CI job) on it, and what changes if you later move to .NET 11. For how the versions you build with reach the people who consume your binding, see [Platform Compatibility](Platform-Compatibility).
 
-> **TODO(owner):** confirm the exact SDK, workload-set and Xcode pins below against the final release gates before publishing. They are copied from the release candidate's toolchain profiles.
-
 ## Supported pairings
 
 | Pairing | .NET SDK | Workload set | Xcode | iOS / tvOS / Mac Catalyst runtime | macOS runtime |
@@ -46,7 +44,9 @@ On .NET 10 a versionless *library* resolves to the 26.0 platform on both workloa
 
 A Swift-only binding is labelled by the workload and compiled by Xcode. It can therefore be compiled against the iOS 27.2 SDK and still carry the `26.0` label. That works because the label decides restore compatibility, not which OS APIs exist. The deployment floor is set separately (see [Platform Compatibility](Platform-Compatibility#what-a-generated-binding-declares)).
 
-> **TODO(owner):** is a `net10.0` binding packed on .NET 10 + Xcode 27.2 supported in an app that builds on .NET 10 + Xcode 26.3? NuGet accepts it (both say `net10.0-ios26.0`), but the wrapper was compiled with Xcode 27.2's Swift compiler. Confirm whether the release gates cover that direction before documenting it as supported.
+A versionless `net10.0` third-party library binding packed on .NET 10 + Xcode 27.2 works in a .NET 10 + Xcode 26.3 app because the wrapper compiled by Xcode 27.2 keeps the binding's deployment floor. This is tested on the iOS 26.3 simulator, macOS, and an iOS 26 device with Mono AOT and NativeAOT. The reverse also works. A .NET 10 + Xcode 27.2 app can use a package packed on Xcode 26.3, and the build emits a `SWIFTBIND139` message.
+
+An Apple framework binding can't be shared across Xcode versions this way. Its API comes from the active Xcode's SDK, so packing one with a versionless TFM on Xcode 27.2 fails with `SWIFTBIND137`. Pack it with `27.2` TFMs instead. Packages packed with `27.2` TFMs restore only on Xcode 27.2 toolchains.
 
 ## Staying on .NET 10 with Xcode 26.3
 
@@ -155,7 +155,7 @@ Differences from Xcode 26.3:
 
 What is different on .NET 11:
 
-- **iOS, tvOS and Mac Catalyst run on CoreCLR.** A Debug build runs on the CoreCLR **interpreter**. A Release build is precompiled with **ReadyToRun**, and the interpreter still runs whatever ReadyToRun leaves to it. Both configurations are supported on the simulator and on device. (TODO(owner): the release gates ran tvOS on the simulator only; say whether tvOS device on .NET 11 is supported or untested.) macOS was already CoreCLR. NativeAOT is still available on device by publishing with `PublishAot` (see [NativeAOT Deployment](NativeAOT-Deployment)).
+- **iOS, tvOS, and Mac Catalyst run on CoreCLR.** A Debug build runs on the CoreCLR **interpreter**. A Release build is precompiled with **ReadyToRun**, and the interpreter still runs whatever ReadyToRun leaves to it. Both configurations are supported on the simulator and on device, though tvOS was tested only on the simulator, not on an Apple TV. macOS was already CoreCLR. NativeAOT is still available on device by publishing with `PublishAot` (see [NativeAOT Deployment](NativeAOT-Deployment)).
 - **Mono is not available.** `UseMonoRuntime=true` on a .NET 11 Apple app is rejected by the workload (`NETSDK1242`), and Swift Bindings reports `SWIFTBIND125`. The Mono-specific settings from earlier releases, such as the Mac Catalyst x64 interpreter default, apply to .NET 10 apps only.
 - **Higher minimum OS on two platforms.** The .NET 11 workloads require macOS 14 and Mac Catalyst 17. A binding generated for `net11.0-macos` declares a deployment floor of `14.0`, and one for `net11.0-maccatalyst` declares `17.0`. iOS and tvOS stay at `15.0`.
 - **A few members may refuse on the interpreter.** Swift Bindings routes a binding's Swift-convention calls through native bridges that the interpreter can run. A member whose call can't be routed that way throws `SwiftTransitionUnsupportedException` (a `PlatformNotSupportedException`) on Mono and on the CoreCLR interpreter, before any native code runs, and works unchanged on NativeAOT. The build lists those members as `SWIFTBIND130` warnings. The same guard applies to .NET 10 Mono apps.
