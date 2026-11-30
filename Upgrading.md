@@ -82,9 +82,9 @@ This release adds two toolchain pairings and keeps the one you have. You can upg
 
 | Pairing | Status in 11.0.0 |
 |---|---|
-| .NET 10 + Xcode 26.3 | Supported, as in 0.20.x |
-| .NET 10 + Xcode 27.2 | New |
-| .NET 11 + Xcode 27.2 | New. iOS, tvOS and Mac Catalyst run on CoreCLR: the interpreter in Debug, ReadyToRun in Release. |
+| .NET 10 + Xcode 26 | Supported, as in 0.20.x |
+| .NET 10 + Xcode 27 | New |
+| .NET 11 + Xcode 27 | New. iOS, tvOS and Mac Catalyst run on CoreCLR: the interpreter in Debug, ReadyToRun in Release. |
 
 How to choose, and how to keep a machine on .NET 10, is on [Choosing .NET and Xcode](Choosing-a-Toolchain).
 
@@ -95,13 +95,13 @@ How to choose, and how to keep a machine on .NET 10, is on [Choosing .NET and Xc
 3. Delete `bin/` and `obj/`, then rebuild and re-pack. Regenerating is required: the bindings this release generates carry the evidence the app-side check below reads.
 4. Update the binding in each app, along with any other Swift binding packages the app uses, then rebuild the app.
 
-### Moving to Xcode 27.2 on .NET 10
+### Moving to Xcode 27 on .NET 10
 
-Do the steps above, then install Xcode 27.2 and the .NET 10 workload set built for it, select that Xcode, clean `bin/` and `obj/`, and rebuild. A versionless `net10.0` binding keeps its `net10.0-<platform>26.0` label. iOS and Mac Catalyst apps need a `UIApplicationSceneManifest` in `Info.plist` on this workload (`MT7199`). Details: [Staying on .NET 10 with Xcode 27.2](Choosing-a-Toolchain#staying-on-net-10-with-xcode-272).
+Follow the steps above, then install Xcode 27 and the .NET 10 workload set built for it, select that Xcode, clean `bin/` and `obj/`, and rebuild. A versionless `net10.0` binding keeps its `net10.0-<platform>26.0` label. iOS and Mac Catalyst apps need a `UIApplicationSceneManifest` in `Info.plist` on the Xcode 27.2 workload (`MT7199`). Details: [Staying on .NET 10 with Xcode 27](Choosing-a-Toolchain#staying-on-net-10-with-xcode-27).
 
 ### Moving to .NET 11
 
-Change each binding project's TFM to `net11.0-<platform>` (or create it with `dotnet new swift-binding --framework net11.0`), and do the same for the app. A `net11.0` binding can only be consumed by .NET 11 apps. Mono is not available on .NET 11, and macOS and Mac Catalyst floors rise to 14.0 and 17.0. Details: [Moving to .NET 11](Choosing-a-Toolchain#moving-to-net-11-xcode-272).
+Change each binding project's TFM to `net11.0-<platform>` (or create it with `dotnet new swift-binding --framework net11.0`), and do the same for the app. A `net11.0` binding can only be consumed by .NET 11 apps. Mono is not available on .NET 11, and macOS and Mac Catalyst floors rise to 14.0 and 17.0. Details: [Moving to .NET 11](Choosing-a-Toolchain#moving-to-net-11).
 
 ### New: apps check the bindings they reference (`SWIFTBIND132`)
 

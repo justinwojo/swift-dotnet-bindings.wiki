@@ -4,8 +4,8 @@
 
 ## Prerequisites
 
-- **macOS** with **[Xcode](https://developer.apple.com/xcode/) 26.3 or 27.2**. The generator's tested envelope is majors 26 and 27 — a newer or older major warns (`SWIFTBIND055`) and fails under `--strict-inputs`.
-- **.NET 10 SDK** (with Xcode 26.3 or 27.2) or **.NET 11 SDK** (with Xcode 27.2), with the workload for your target platform. You don't need .NET 11: everything on this page works on .NET 10. To pick a pairing, and to keep a machine on it with `global.json` and `xcode-select`, see **[Choosing .NET and Xcode](Choosing-a-Toolchain)**.
+- **macOS** with **[Xcode](https://developer.apple.com/xcode/) 26 or 27**. Any minor version works with the .NET workload set built for it. The generator checks only the major version. Outside 26–27, it emits warning `SWIFTBIND055` and fails only under the generator's `--strict-inputs` option.
+- **.NET 10 SDK** (with Xcode 26 or 27) or **.NET 11 SDK** (with Xcode 27, currently 27.2), with the workload for your target platform. You don't need .NET 11: everything on this page works on .NET 10. To pick a pairing, and to keep a machine on it with `global.json` and `xcode-select`, see **[Choosing .NET and Xcode](Choosing-a-Toolchain)**.
   ```bash
   dotnet workload install ios           # iOS
   dotnet workload install macos         # macOS
@@ -60,7 +60,7 @@ The template targets .NET 10 by default. For a .NET 11 binding add `--framework 
 dotnet new swift-binding -n MyLibrary.Swift.iOS --framework net11.0
 ```
 
-That project targets `net11.0-ios`, and only .NET 11 apps can consume it. See [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11-xcode-272) for what else differs.
+That project targets `net11.0-ios`, and only .NET 11 apps can consume it. See [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11) for what else differs.
 
 For pre-built Apple system frameworks (WeatherKit, CryptoKit, etc.) use `--appleFramework Name` (short form `-ap Name`; see [Apple Frameworks](Apple-Frameworks)) — this produces a multi-TFM project.
 

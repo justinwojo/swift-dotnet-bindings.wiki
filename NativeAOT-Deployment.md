@@ -43,7 +43,7 @@ No special configuration needed. Simulator builds use Mono JIT automatically —
 dotnet build    # Uses Mono, works on simulator
 ```
 
-> **On .NET 11** a simulator build, and a device build without `PublishAot`, runs on CoreCLR instead of Mono: the interpreter in Debug, ReadyToRun in Release. The device NativeAOT publish on this page works the same way on .NET 11 (`net11.0-ios`). See [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11-xcode-272).
+> **On .NET 11** a simulator build, and a device build without `PublishAot`, runs on CoreCLR instead of Mono: the interpreter in Debug, ReadyToRun in Release. The device NativeAOT publish on this page works the same way on .NET 11 (`net11.0-ios`). See [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11).
 >
 > On .NET 10 with Xcode 27.2, use workload set `10.0.404` or later. The earlier Xcode 27.0/27.1 .NET 10 workloads failed a NativeAOT publish on an upstream trimming regression (IL2037); the 27.2 workload does not.
 

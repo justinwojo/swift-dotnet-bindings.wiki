@@ -6,7 +6,7 @@ The generator has been validated against a broad suite of real-world Swift and O
 
 - **macOS only** — the generator requires Apple platform tools (`swift-frontend`, `swiftc`, `xcodebuild`)
 - **Xcode required** — for both binding authors and app builders (this is a .NET Apple platform requirement, not specific to Swift Bindings)
-- **.NET 10 or .NET 11** — targets `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, and `net10.0-tvos`, or the matching `net11.0-*` targets. .NET 10 works with Xcode 26.3 or 27.2, and .NET 11 needs Xcode 27.2; see [Choosing .NET and Xcode](Choosing-a-Toolchain). On .NET 11, Mono is not available, and the minimum OS is macOS 14 and Mac Catalyst 17
+- **.NET 10 or .NET 11** — targets `net10.0-ios`, `net10.0-macos`, `net10.0-maccatalyst`, and `net10.0-tvos`, or the matching `net11.0-*` targets. .NET 10 works with Xcode 26 or 27, and .NET 11 with Xcode 27 (currently 27.2). See [Choosing .NET and Xcode](Choosing-a-Toolchain). On .NET 11, Mono is not available, and the minimum OS is macOS 14 and Mac Catalyst 17
 - **CPU architectures** — both `arm64` (Apple Silicon) and `x86_64` (Intel Macs, Rosetta, x64 simulators); see [CPU Architectures](#cpu-architectures-apple-silicon-and-intel-x86_64) below for the one `x86_64` caveat
 - **Dynamic xcframeworks only** — static libraries (`.a` archives) are not supported
 - **Apple platforms only** — no Windows/Linux support (these are Apple-specific frameworks)

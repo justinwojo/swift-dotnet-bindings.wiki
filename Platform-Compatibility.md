@@ -4,8 +4,8 @@ This page explains how the **Xcode**, **.NET**, **Apple SDK**, and **minimum-OS*
 *build* a binding propagate to the people who **generate** bindings and the people who **consume**
 them — and exactly which of those move a requirement downstream when the tooling is bumped.
 
-> **Which pairing should I use?** 11.0.0 supports .NET 10 with Xcode 26.3, .NET 10 with
-> Xcode 27.2, and .NET 11 with Xcode 27.2. How to choose one and hold a machine on it is on
+> **Which pairing should I use?** 11.0.0 supports .NET 10 with Xcode 26 or Xcode 27, and .NET 11
+> with Xcode 27. How to choose one and hold a machine on it is on
 > [Choosing .NET and Xcode](Choosing-a-Toolchain). This page explains what each choice means for the
 > people who consume your binding.
 
@@ -35,12 +35,12 @@ own APIs require.)
 
 | Pairing | Binding TFM (versionless project) | iOS / tvOS / Mac Catalyst runtime | Deployment floors (iOS / tvOS / Catalyst / macOS) |
 |---|---|---|---|
-| .NET 10 + Xcode 26.3 | `net10.0-<platform>26.0` | Mono; NativeAOT when published with `PublishAot` | 15.0 / 15.0 / 15.0 / 12.0 |
-| .NET 10 + Xcode 27.2 | `net10.0-<platform>26.0` | Mono; NativeAOT when published with `PublishAot` | 15.0 / 15.0 / 15.0 / 12.0 |
-| .NET 11 + Xcode 27.2 | `net11.0-<platform>27.2` | CoreCLR: interpreter in Debug, ReadyToRun in Release; NativeAOT when published with `PublishAot` | 15.0 / 15.0 / 17.0 / 14.0 |
+| .NET 10 + Xcode 26 | `net10.0-<platform>26.0` | Mono; NativeAOT when published with `PublishAot` | 15.0 / 15.0 / 15.0 / 12.0 |
+| .NET 10 + Xcode 27 | `net10.0-<platform>26.0` | Mono; NativeAOT when published with `PublishAot` | 15.0 / 15.0 / 15.0 / 12.0 |
+| .NET 11 + Xcode 27 | `net11.0-<platform>27.2` | CoreCLR: interpreter in Debug, ReadyToRun in Release; NativeAOT when published with `PublishAot` | 15.0 / 15.0 / 17.0 / 14.0 |
 
 macOS runs on CoreCLR in every pairing. Debug and Release builds are both supported in every
-pairing. The SDK, workload-set and Xcode versions each pairing was tested with are on
+pairing. The SDK, workload set, and Xcode versions this release was built and tested with are listed on
 [Choosing .NET and Xcode](Choosing-a-Toolchain#supported-pairings).
 
 ## What a generated binding declares
@@ -52,14 +52,14 @@ For an iOS binding, the generator emits a project with:
 <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion> <!-- runtime floor; raised only if the source library demands more -->
 ```
 
-- The **TPV** is pinned to `26.0` for `net10.0` — the base iOS-26 SDK band — so both .NET 10 pairings
-  (Xcode 26.3 and Xcode 27.2) can reference it. It is **not** auto-tracked to your installed Xcode; it is
+- The **TPV** is pinned to `26.0` for `net10.0` (the base iOS 26 SDK band) so .NET 10 apps on
+  Xcode 26 and Xcode 27 can reference it. It is **not** auto-tracked to your installed Xcode; it is
   a fixed value, and the generator's `--platform-version` flag overrides it. For `net11.0` the default is
   `27.2`, the only platform version the .NET 11 Apple workloads build (any other fails restore with
   `NETSDK1140`). The generator's `--target-framework` option (`net10.0-ios`, `net11.0-ios27.2`, …) picks the
   .NET band, and a versioned value also sets the TPV. Under the MSBuild SDK the TPV comes from the
-  project's `<TargetFramework>` instead: a versionless .NET 10 *library* resolves to `26.0` on both
-  .NET 10 workloads. Note: the `26.0` fallback applies to local/dev
+  project's `<TargetFramework>` instead: a versionless .NET 10 *library* resolves to `26.0` on every
+  .NET 10 workload. Note: the `26.0` fallback applies to local/dev
   generation. A run that produces a *publishable* package (the generator CLI with a published
   `--swift-runtime-version`) **requires** an explicit `--platform-version` and fails fast without one,
   so the nupkg is labeled for a specific Apple workload cut rather than silently inheriting `26.0`.
@@ -84,17 +84,16 @@ For an iOS binding, the generator emits a project with:
 
 You need one of the [supported pairings](#supported-pairings):
 
-- **.NET 10 SDK** with Xcode 26.3 or Xcode 27.2, or the **.NET 11 SDK** with Xcode 27.2
+- **.NET 10 SDK** with Xcode 26 or Xcode 27, or the **.NET 11 SDK** with Xcode 27 (currently 27.2)
 - the platform workload from the workload set that matches that Xcode (`dotnet workload install ios`)
 
-The generator's tested envelope is **Xcode majors 26 and 27**, and it checks only the *major* number:
-any Xcode `26.x` or `27.x` passes without a warning, while a major outside the range (25 or 28) records a
-degradation that warns and, under `--strict-inputs`, fails the run — in *either* direction (too old
-*or* newer-than-tested). That is a generator *policy* check, not a proof that every Xcode-patch ×
-.NET-workload combination is interchangeable: your installed .NET Apple workload must still be
-the one built for your Xcode to build and link. The release was tested on Xcode 26.3 and 27.2 with the
-workload sets listed on [Choosing .NET and Xcode](Choosing-a-Toolchain#supported-pairings). A binding
-project targeting `net10.0-ios` emits `-ios26.0` on either .NET 10 pairing.
+The generator checks only the Xcode major version, never the minor version, so any Xcode `26.x` or
+`27.x` passes without a warning. Outside 26–27 (such as 25 or 28), it emits warning `SWIFTBIND055` and
+continues. It fails only under the generator's `--strict-inputs` option, which the MSBuild SDK does not
+pass. The version match that matters is Microsoft's. Your installed .NET Apple workload must be built for
+your Xcode, or an app build fails with `E0191` (see
+[Using another Xcode version](Choosing-a-Toolchain#using-another-xcode-version-for-example-265)). A
+binding project targeting `net10.0-ios` emits `-ios26.0` on every .NET 10 workload.
 
 The binding is compiled with whichever Xcode is active (`xcode-select`, or `DEVELOPER_DIR`), so that
 Xcode's SDK is the one the Swift wrapper and, for an Apple-framework binding, the bound API surface come
@@ -108,9 +107,9 @@ enforced at restore time. Verified against a `net10.0-ios26.0` binding across th
 
 | Your app's TFM | Result |
 |---|---|
-| `net10.0-ios` (versionless; resolves to `26.2` on Xcode 26.3 and `27.2` on Xcode 27.2) | ✅ builds and runs — the rule is **≥**, not **==** |
+| `net10.0-ios` (versionless, which resolves to the workload's own platform version, such as `26.2` on Xcode 26.3 or `27.2` on Xcode 27.2) | ✅ builds and runs — the rule is **≥**, not **==** |
 | `net11.0-ios` (.NET 11) | ✅ builds and runs |
-| `net10.0-ios26.0` (exact match) | ✅ restores, but an **app** on this TFM fails to build on both .NET 10 pairings: the 26.0 platform pack requires Xcode 26.0 |
+| `net10.0-ios26.0` (exact match) | ✅ restores, but an **app** on this TFM fails to build on any Xcode other than 26.0, which the 26.0 platform pack requires |
 | `net10.0-ios18.0` (older Apple SDK) | ❌ not compatible — binding supports only `net10.0-ios26.0` |
 | `net9.0-ios18.0` (older .NET band) | ❌ `NU1202` — net9 cannot consume a net10 assembly |
 
@@ -141,12 +140,12 @@ being correct isn't enough — the platform version must clear the bar too.)
 | Bump | Authors must… | Consumers must… | End-user devices… |
 |---|---|---|---|
 | **Xcode within major 26** (e.g. 26.3 → 26.5) | install the workload set built for that Xcode | nothing — the pinned TPV stays `26.0` | unaffected |
-| **Xcode 26.3 → 27.2 on .NET 10** | install the .NET 10 workload set built for Xcode 27.2, then clean `bin/` and `obj/` and rebuild | nothing — a versionless `net10.0` binding still emits `-ios26.0` (an Apple-framework binding pinned to `27.2` is the exception) | unaffected |
+| **Xcode 26 → 27 on .NET 10** | install the .NET 10 workload set built for that Xcode, then clean `bin/` and `obj/` and rebuild | nothing — a versionless `net10.0` binding still emits `-ios26.0` (an Apple-framework binding pinned to `27.2` is the exception) | unaffected |
 | **Apple SDK / TPV** (raise the pinned `-ios26.0` → `-ios27.0`) | install the newer Xcode / SDK | move to a .NET workload shipping that SDK, then rebuild | still only ≥ the (unchanged) deployment floor |
-| **.NET major** (10 → 11) | move to the .NET 11 SDK + workload and Xcode 27.2 | move to .NET 11 (emitted TFM becomes `net11.0-*27.2`), then rebuild | iOS and tvOS stay at 15.0; macOS rises to 14.0 and Mac Catalyst to 17.0, the .NET 11 workload minimums |
+| **.NET major** (10 → 11) | move to the .NET 11 SDK + workload and the Xcode it is built for (currently 27.2) | move to .NET 11 (emitted TFM becomes `net11.0-*27.2`), then rebuild | iOS and tvOS stay at 15.0; macOS rises to 14.0 and Mac Catalyst to 17.0, the .NET 11 workload minimums |
 | **Source library's own min-OS** (rises above 15) | regenerate, rebuild & republish the binding (no TFM change, but the emitted floor changes) | update to the new package & rebuild | **must run that higher OS** — the one device-facing change |
 
-**Bottom line:** bumping Xcode inside major 26, or from 26.3 to 27.2 on .NET 10, leaves the emitted TFM and floor unchanged, so it
+**Bottom line:** bumping Xcode within a major version, or from 26 to 27 on .NET 10, leaves the emitted TFM and floor unchanged, so it
 propagates nothing to consumers (as long as their .NET workload stays compatible with their Xcode).
 The two changes that force a *new build requirement* on consumers are a **.NET major bump** (forces
 the .NET band) and **raising the pinned TPV** (forces a newer Apple SDK / workload) — both

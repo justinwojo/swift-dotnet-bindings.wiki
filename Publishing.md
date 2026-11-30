@@ -17,7 +17,7 @@ When you run `dotnet pack` on a binding project, the SDK produces a `.nupkg` con
 | Consumer .targets | `buildTransitive/net10.0-ios26.0/MyLibrary.Swift.iOS.targets` | Injects `NativeReference` items for that copy's `native/` frameworks, so consumers get them automatically |
 | Copy declaration | `buildTransitive/net10.0-ios26.0/MyLibrary.Swift.iOS.props` | Records the toolchain this copy was built on so the consuming app's build can check it |
 
-The subfolder under `lib/`, `buildTransitive/`, and `native/` uses the binding's target framework as labeled by the workload. A versionless `net10.0-ios` binding packs as `net10.0-ios26.0` on both .NET 10 pairings, a binding pinned to a platform version (for example, an Apple-framework binding on `net10.0-ios27.2`) packs under that version, and a `net11.0-ios` binding packs as `net11.0-ios27.2`. See [Choosing .NET and Xcode](Choosing-a-Toolchain#which-apple-sdk-the-binding-is-generated-against). The 3 folders for a target framework make up one **copy** of the binding. A package from a single `dotnet pack` holds one copy per platform, while a merged package holds one per toolchain (see [One package for every toolchain](#one-package-for-every-toolchain)).
+The subfolder under `lib/`, `buildTransitive/`, and `native/` uses the binding's target framework as labeled by the workload. A versionless `net10.0-ios` binding packs as `net10.0-ios26.0` on every .NET 10 workload, a binding pinned to a platform version (for example, an Apple-framework binding on `net10.0-ios27.2`) packs under that version, and a `net11.0-ios` binding packs as `net11.0-ios27.2`. See [Choosing .NET and Xcode](Choosing-a-Toolchain#which-apple-sdk-the-binding-is-generated-against). The 3 folders for a target framework make up one **copy** of the binding. A package from a single `dotnet pack` holds one copy per platform, while a merged package holds one per toolchain (see [One package for every toolchain](#one-package-for-every-toolchain)).
 
 Native frameworks are not split by runtime identifier, and nothing ships under `runtimes/`. An `x86_64` consumer (`iossimulator-x64`, `osx-x64`, …) uses the same `native/` folder. When the source xcframework includes an `x86_64` slice, the wrapper is a fat `arm64+x86_64` binary.
 
@@ -104,7 +104,7 @@ If the `TargetFramework` is versionless (e.g., `net10.0-ios`) and no platform wo
 error SWIFTBIND035: Cannot resolve platform version for NuGet pack.
 ```
 
-Install the platform workload (`dotnet workload install ios`) or use a versioned TFM that your workload installs (`net10.0-ios26.0` works on both .NET 10 workloads; `net11.0-ios27.2` on .NET 11). See [Choosing .NET and Xcode](Choosing-a-Toolchain#which-apple-sdk-the-binding-is-generated-against).
+Install the platform workload (`dotnet workload install ios`) or use a versioned TFM that your workload installs (`net10.0-ios26.0` works on every .NET 10 workload; `net11.0-ios27.2` on .NET 11). See [Choosing .NET and Xcode](Choosing-a-Toolchain#which-apple-sdk-the-binding-is-generated-against).
 
 ### SWIFTBIND040 — Dependency metadata
 

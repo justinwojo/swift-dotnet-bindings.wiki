@@ -25,7 +25,7 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 | [Matter](https://developer.apple.com/documentation/matter) | iOS, macOS, Mac Catalyst | `SwiftBindings.Apple.Matter` |
 | [MatterSupport](https://developer.apple.com/documentation/mattersupport) | iOS, macOS, Mac Catalyst | `SwiftBindings.Apple.MatterSupport` |
 | [MusicKit](https://developer.apple.com/documentation/musickit) | iOS, macOS, Mac Catalyst, tvOS | `SwiftBindings.Apple.MusicKit` |
-| [MusicUnderstanding](https://developer.apple.com/documentation/musicunderstanding) | iOS 27, tvOS 27 | `SwiftBindings.Apple.MusicUnderstanding` (needs Xcode 27.2) |
+| [MusicUnderstanding](https://developer.apple.com/documentation/musicunderstanding) | iOS 27, tvOS 27 | `SwiftBindings.Apple.MusicUnderstanding` (needs Xcode 27.2 or later) |
 | [ProximityReader](https://developer.apple.com/documentation/proximityreader) | iOS, Mac Catalyst | `SwiftBindings.Apple.ProximityReader` |
 | [RealityFoundation](https://developer.apple.com/documentation/realityfoundation) | iOS | `SwiftBindings.Apple.RealityFoundation` |
 | [RealityKit](https://developer.apple.com/documentation/realitykit) | iOS | `SwiftBindings.Apple.RealityKit` |
@@ -120,7 +120,7 @@ Apple framework bindings work on every runtime an app can use:
 - **.NET 10:** Mono on iOS, tvOS, and Mac Catalyst, with CoreCLR on macOS. Publish with `PublishAot` to use NativeAOT.
 - **.NET 11:** CoreCLR on every platform, using the interpreter in Debug and ReadyToRun in Release on iOS, tvOS, and Mac Catalyst. Publish with `PublishAot` to use NativeAOT.
 
-The `SwiftBindings.Apple.*` packages built for 11.0.0 carry a copy for each pairing: .NET 10 + Xcode 26.3, .NET 10 + Xcode 27.2, and .NET 11 + Xcode 27.2. MusicUnderstanding requires Xcode 27.2, so it includes only those 2 copies. Each app gets the copy built for its own toolchain, so a single package version works in .NET 10 and .NET 11 apps, and the Xcode 27.2 copies are generated against the iOS 27 SDK. The earlier `26.2.x` packages include only a .NET 10 copy, and a .NET 11 app skips the build check that guards Swift calls on the interpreter. Before you use one of those in a .NET 11 app, read [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11-xcode-272).
+The `SwiftBindings.Apple.*` packages built for 11.0.0 carry 3 copies, labeled `net10.0-<platform>26.0`, `net10.0-<platform>27.2`, and `net11.0-<platform>27.2`. NuGet restores the newest copy the app's target framework allows. A .NET 10 app on any Xcode 26 release (such as 26.5) gets the `26.0` copy, as does a .NET 10 app on the Xcode 27.0 or 27.1 workload. MusicUnderstanding requires Xcode 27.2 or later, so it includes only the 2 `27.2` copies. A single package version works in .NET 10 and .NET 11 apps, and the `27.2` copies are generated against the iOS 27 SDK. The earlier `26.2.x` packages include only a .NET 10 copy, and a .NET 11 app skips the build check that guards Swift calls on the interpreter. Before you use one of those in a .NET 11 app, read [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11).
 
 ```bash
 dotnet build
