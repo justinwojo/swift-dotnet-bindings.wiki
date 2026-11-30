@@ -4,7 +4,7 @@ This page explains how the **Xcode**, **.NET**, **Apple SDK**, and **minimum-OS*
 *build* a binding propagate to the people who **generate** bindings and the people who **consume**
 them — and exactly which of those move a requirement downstream when the tooling is bumped.
 
-> **Which pairing should I use?** <sdk-version> supports .NET 10 with Xcode 26.3, .NET 10 with
+> **Which pairing should I use?** 11.0.0 supports .NET 10 with Xcode 26.3, .NET 10 with
 > Xcode 27.2, and .NET 11 with Xcode 27.2. How to choose one and hold a machine on it is on
 > [Choosing .NET and Xcode](Choosing-a-Toolchain). This page explains what each choice means for the
 > people who consume your binding.

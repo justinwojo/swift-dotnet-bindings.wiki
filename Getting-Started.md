@@ -301,7 +301,7 @@ Skipped members include a reason (e.g., `UnsupportedSignature`, `UnsupportedClos
 
 ## Upgrading
 
-Already have Swift Bindings installed? See the **[Upgrading guide](Upgrading)**. Moving from 0.20.x to <sdk-version> needs no change of .NET or Xcode, but you do need to regenerate your bindings.
+Already have Swift Bindings installed? See the **[Upgrading guide](Upgrading)**. Moving from 0.20.x to 11.0.0 needs no change of .NET or Xcode, but you do need to regenerate your bindings.
 
 ## Next Steps
 

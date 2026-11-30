@@ -2,7 +2,7 @@
 
 This page is how you move an existing binding — or an app that consumes one — onto a newer Swift Bindings release. The mechanical steps are the same every time. What you have to change in your C# lives under the release you are jumping to.
 
-**Current release is <sdk-version>.** If you are on 0.20.x, read **What <sdk-version> changes** below after you bump. If you are jumping more than one minor, start there and then walk the older sections from newest to oldest until you hit the version you left.
+**Current release is 11.0.0.** If you are on 0.20.x, read **What 11.0.0 changes** below after you bump. If you are jumping more than one minor, start there and then walk the older sections from newest to oldest until you hit the version you left.
 
 If you only consume a pre-built package (Nuke, Lottie, `SwiftBindings.Apple.*`), skip to [If you consume a package](#if-you-consume-a-package) — you don't need the SDK or the template.
 
@@ -27,12 +27,12 @@ Open each binding project's `.csproj` and update the SDK version:
 <Project Sdk="SwiftBindings.Sdk/0.20.2">
 
 <!-- After -->
-<Project Sdk="SwiftBindings.Sdk/<sdk-version>">
+<Project Sdk="SwiftBindings.Sdk/11.0.0">
 ```
 
 The SDK automatically references the matching `SwiftBindings.Runtime`, so the SDK pin is the only version you set. Generated projects declare a bounded Runtime range (for 0.20.x: `[0.20.0, 0.21.0)`) so a Runtime **patch** floats forward and a Runtime **minor** cannot load under an older binding. See [Version Coexistence](Version-Coexistence) for why the range is bounded, and why two bindings built a Runtime-minor apart cannot be installed together.
 
-> **`SwiftBindings.Apple` supplement.** Per-framework packages (`SwiftBindings.Apple.CryptoKit`, `SwiftBindings.Apple.StoreKit2`, …) reference a single shared [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) supplement transitively. It carries Swift-only value types that have no ObjC bridge and tracks the Apple SDK train (`<apple-version>` with <sdk-version>) on its own cadence — the SDK / Runtime / Templates trio still follows semver. The supplement stayed at **26.2.8** through 0.16, 0.17, 0.18, **and 0.19.0**: it declares a floor-only Runtime range, so the published package rides forward without a republish. See [Apple Frameworks](Apple-Frameworks).
+> **`SwiftBindings.Apple` supplement.** Per-framework packages (`SwiftBindings.Apple.CryptoKit`, `SwiftBindings.Apple.StoreKit2`, …) reference a single shared [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) supplement transitively. It carries Swift-only value types that have no ObjC bridge and tracks the Apple SDK train (`27.2.0` with 11.0.0) on its own cadence — the SDK / Runtime / Templates trio still follows semver. The supplement stayed at **26.2.8** through 0.16, 0.17, 0.18, **and 0.19.0**: it declares a floor-only Runtime range, so the published package rides forward without a republish. See [Apple Frameworks](Apple-Frameworks).
 
 Then rebuild:
 
@@ -72,15 +72,15 @@ dotnet add package SwiftBindings.Apple.StoreKit2
 
 Then rebuild the app. If the binding author regenerated on 0.19.0, **your call sites can break** the same way theirs did — Objective-C names and overload names moved. Follow the `CS0117` / `CS0115` / `CS1061` / `CS1501` to the new name; there are no compatibility shims.
 
-From <sdk-version> on, an iOS, tvOS or Mac Catalyst app that runs on Mono (.NET 10) or on .NET 11 CoreCLR checks each binding it references and stops the build with `SWIFTBIND132` if one makes Swift calls those engines can mishandle and was built without the records the check reads. Update that package to a version built with <sdk-version>. See [New: apps check the bindings they reference](#new-apps-check-the-bindings-they-reference-swiftbind132).
+From 11.0.0 on, an iOS, tvOS or Mac Catalyst app that runs on Mono (.NET 10) or on .NET 11 CoreCLR checks each binding it references and stops the build with `SWIFTBIND132` if one makes Swift calls those engines can mishandle and was built without the records the check reads. Update that package to a version built with 11.0.0. See [New: apps check the bindings they reference](#new-apps-check-the-bindings-they-reference-swiftbind132).
 
 ---
 
-## What <sdk-version> changes
+## What 11.0.0 changes
 
 This release adds two toolchain pairings and keeps the one you have. You can upgrade without changing .NET or Xcode.
 
-| Pairing | Status in <sdk-version> |
+| Pairing | Status in 11.0.0 |
 |---|---|
 | .NET 10 + Xcode 26.3 | Supported, as in 0.20.x |
 | .NET 10 + Xcode 27.2 | New |
@@ -90,7 +90,7 @@ How to choose, and how to keep a machine on .NET 10, is on [Choosing .NET and Xc
 
 ### Upgrading from 0.20.x and staying on .NET 10
 
-1. Refresh the template and bump each binding project's SDK pin to `<sdk-version>`, as in [How to upgrade](#how-to-upgrade). Leave the TFM on `net10.0-<platform>`.
+1. Refresh the template and bump each binding project's SDK pin to `11.0.0`, as in [How to upgrade](#how-to-upgrade). Leave the TFM on `net10.0-<platform>`.
 2. Keep your `global.json` and selected Xcode as they are. If you don't have a `global.json` and have also installed the .NET 11 SDK, add one now: without it the newest SDK builds every project. See [Keep .NET 11 out of a .NET 10 build](Choosing-a-Toolchain#keep-net-11-out-of-a-net-10-build).
 3. Delete `bin/` and `obj/`, then rebuild and re-pack. Regenerating is required: the bindings this release generates carry the evidence the app-side check below reads.
 4. Update the binding in each app, along with any other Swift binding packages the app uses, then rebuild the app.
@@ -107,19 +107,19 @@ Change each binding project's TFM to `net11.0-<platform>` (or create it with `do
 
 `SwiftBindings.Runtime` now checks every binding an app references before it compiles, on the engines that mishandle some Swift calls: Mono on iOS, tvOS and Mac Catalyst (.NET 10 simulator, Catalyst and device Mono AOT builds) and every .NET 11 iOS, tvOS or Mac Catalyst app except a NativeAOT publish. A binding that makes Swift calls other than simple primitive ones, and does not carry the record a current SDK writes, fails the app build with `SWIFTBIND132`. So does a binding whose record doesn't match its code. NativeAOT publishes and macOS apps are not checked.
 
-The fix is to rebuild the binding with <sdk-version>, or take a package version built with it. To accept the risk for one package while you wait, add `<SwiftBindingsTransitionSuppress Include="PackageId" />` to the app; that package's error becomes a warning. There is no switch that turns the check off. See [Troubleshooting](Troubleshooting#swiftbind132-a-referenced-binding-was-refused).
+The fix is to rebuild the binding with 11.0.0, or take a package version built with it. To accept the risk for one package while you wait, add `<SwiftBindingsTransitionSuppress Include="PackageId" />` to the app; that package's error becomes a warning. There is no switch that turns the check off. See [Troubleshooting](Troubleshooting#swiftbind132-a-referenced-binding-was-refused).
 
 ### New: members that refuse on Mono and the interpreter
 
 Swift-convention calls that Mono or the CoreCLR interpreter can mishandle now go through native bridges the binding's own build compiles. A member whose call can't be bridged throws `SwiftTransitionUnsupportedException` (a `PlatformNotSupportedException`) on those engines before any native code runs, rather than risking a crash, and works as before on NativeAOT and on macOS. The binding's build lists these members as `SWIFTBIND130` warnings, with a `SWIFTBIND131` summary.
 
-### Also in <sdk-version>
+### Also in 11.0.0
 
 Members typed as `AnyObject` (`object` in C#) now work. In 0.20.x they read the wrong memory or rejected Swift class instances. They accept a generated Swift class instance, a C# subclass of one, or an `NSObject`, and throw `ArgumentException` for anything else, such as a plain C# object, a `string`, or a Core Foundation wrapper. See [How Bindings Map — `AnyObject`](How-Bindings-Map#anyobject).
 
 The generator accepts Xcode majors 26 and 27 without `SWIFTBIND055`. `SWIFTBIND010` now accepts `net11.0-*` targets as well as `net10.0-*`.
 
-A binding generated by any 0.x release is refused when an 11.0 app loads it (`SwiftRuntimeContractMismatchException`), because the generated code and the runtime changed together in this release. Regenerate it with <sdk-version>. The `SwiftBindings.Apple` supplement version is `<apple-version>`.
+A binding generated by any 0.x release is refused when an 11.0 app loads it (`SwiftRuntimeContractMismatchException`), because the generated code and the runtime changed together in this release. Regenerate it with 11.0.0. The `SwiftBindings.Apple` supplement version is `27.2.0`.
 
 ---
 

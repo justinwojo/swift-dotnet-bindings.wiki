@@ -1,6 +1,6 @@
 # Choosing .NET and Xcode
 
-Swift Bindings <sdk-version> supports three .NET and Xcode pairings. You do **not** need .NET 11 to use this release. A binding project and the apps that consume it can stay on .NET 10, with Xcode 26.3 or with Xcode 27.2, for as long as that pairing suits you.
+Swift Bindings 11.0.0 supports three .NET and Xcode pairings. You do **not** need .NET 11 to use this release. A binding project and the apps that consume it can stay on .NET 10, with Xcode 26.3 or with Xcode 27.2, for as long as that pairing suits you.
 
 This page covers how to pick a pairing, how to hold a machine (and a CI job) on it, and what changes if you later move to .NET 11. For how the versions you build with reach the people who consume your binding, see [Platform Compatibility](Platform-Compatibility).
 
@@ -50,7 +50,7 @@ An Apple framework binding can't be shared across Xcode versions this way. Its A
 
 ## Staying on .NET 10 with Xcode 26.3
 
-This is the pairing from earlier releases, and nothing about it changes in <sdk-version>.
+This is the pairing from earlier releases, and nothing about it changes in 11.0.0.
 
 1. **Install Xcode 26.3** and select it:
 
@@ -91,7 +91,7 @@ This is the pairing from earlier releases, and nothing about it changes in <sdk-
    ```
 
    ```xml
-   <Project Sdk="SwiftBindings.Sdk/<sdk-version>">
+   <Project Sdk="SwiftBindings.Sdk/11.0.0">
      <PropertyGroup>
        <TargetFramework>net10.0-ios</TargetFramework>
      </PropertyGroup>
@@ -159,10 +159,10 @@ What is different on .NET 11:
 - **Mono is not available.** `UseMonoRuntime=true` on a .NET 11 Apple app is rejected by the workload (`NETSDK1242`), and Swift Bindings reports `SWIFTBIND125`. The Mono-specific settings from earlier releases, such as the Mac Catalyst x64 interpreter default, apply to .NET 10 apps only.
 - **Higher minimum OS on two platforms.** The .NET 11 workloads require macOS 14 and Mac Catalyst 17. A binding generated for `net11.0-macos` declares a deployment floor of `14.0`, and one for `net11.0-maccatalyst` declares `17.0`. iOS and tvOS stay at `15.0`.
 - **A few members may refuse on the interpreter.** Swift Bindings routes a binding's Swift-convention calls through native bridges that the interpreter can run. A member whose call can't be routed that way throws `SwiftTransitionUnsupportedException` (a `PlatformNotSupportedException`) on Mono and on the CoreCLR interpreter, before any native code runs, and works unchanged on NativeAOT. The build lists those members as `SWIFTBIND130` warnings. The same guard applies to .NET 10 Mono apps.
-- **Apps check the bindings they reference.** A .NET 11 iOS, tvOS or Mac Catalyst app (Debug or Release, but not a NativeAOT publish) and a .NET 10 Mono app run a check on every referenced binding. A binding that carries Swift calls those engines can mishandle, without the evidence a current SDK records, fails the app build with `SWIFTBIND132`. Regenerate the binding with <sdk-version>, or update the package. See [Troubleshooting](Troubleshooting#swiftbind132-a-referenced-binding-was-refused).
+- **Apps check the bindings they reference.** A .NET 11 iOS, tvOS or Mac Catalyst app (Debug or Release, but not a NativeAOT publish) and a .NET 10 Mono app run a check on every referenced binding. A binding that carries Swift calls those engines can mishandle, without the evidence a current SDK records, fails the app build with `SWIFTBIND132`. Regenerate the binding with 11.0.0, or update the package. See [Troubleshooting](Troubleshooting#swiftbind132-a-referenced-binding-was-refused).
 - **Your binding's audience changes.** A binding project on `net11.0-*` packs as `net11.0-<platform>27.2`, which .NET 10 apps cannot restore (`NU1202` for a package reference, `NU1201` for a project reference). If you publish a binding for others, consider who is still on .NET 10 before you move it, or publish one package with a copy for each pairing (see [Publishing — One package for every toolchain](Publishing#one-package-for-every-toolchain)).
 
-A .NET 11 app can reference a `net10.0` binding package: NuGet accepts it, and the app runs it on CoreCLR in Debug (interpreter) and Release (ReadyToRun). A binding packed with <sdk-version> is checked when the app builds. A package built with an earlier release, including the `SwiftBindings.Apple.*` 26.2.x packages, carries no transition evidence and brings `SwiftBindings.Runtime` 0.20.x, so the app builds without that check. Its Swift-convention members are not guarded against the interpreter. If you publish one `net10.0` binding for both audiences, pack it with <sdk-version>.
+A .NET 11 app can reference a `net10.0` binding package: NuGet accepts it, and the app runs it on CoreCLR in Debug (interpreter) and Release (ReadyToRun). A binding packed with 11.0.0 is checked when the app builds. A package built with an earlier release, including the `SwiftBindings.Apple.*` 26.2.x packages, carries no transition evidence and brings `SwiftBindings.Runtime` 0.20.x, so the app builds without that check. Its Swift-convention members are not guarded against the interpreter. If you publish one `net10.0` binding for both audiences, pack it with 11.0.0.
 
 ## Keep .NET 11 out of a .NET 10 build
 

@@ -48,7 +48,7 @@ It requires .NET 10 or .NET 11. Swift Bindings targets `net10.0-*` and `net11.0-
 
 ### What about .NET 11 and CoreCLR?
 
-Supported from <sdk-version>, with Xcode 27.2. On .NET 11, iOS, tvOS and Mac Catalyst apps run on CoreCLR: a Debug build uses the CoreCLR interpreter and a Release build is precompiled with ReadyToRun. NativeAOT is still available on device through `PublishAot`, and Mono is not available. Create a .NET 11 binding with `dotnet new swift-binding --framework net11.0`, or change the TFM to `net11.0-<platform>`. A `net11.0` binding can only be consumed by .NET 11 apps. See [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11-xcode-272) for the other differences.
+Supported from 11.0.0, with Xcode 27.2. On .NET 11, iOS, tvOS and Mac Catalyst apps run on CoreCLR: a Debug build uses the CoreCLR interpreter and a Release build is precompiled with ReadyToRun. NativeAOT is still available on device through `PublishAot`, and Mono is not available. Create a .NET 11 binding with `dotnet new swift-binding --framework net11.0`, or change the TFM to `net11.0-<platform>`. A `net11.0` binding can only be consumed by .NET 11 apps. See [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11-xcode-272) for the other differences.
 
 ---
 

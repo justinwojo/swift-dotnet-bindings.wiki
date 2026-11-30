@@ -60,7 +60,7 @@ This project is a fork of Microsoft's [`dotnet/runtimelab` (feature/swift-bindin
 
 - **[Getting Started](Getting-Started)** — Install the tools and bind your own library
 - **[Choosing .NET and Xcode](Choosing-a-Toolchain)** — Stay on .NET 10 with Xcode 26.3 or 27.2, or move to .NET 11
-- **[Upgrading](Upgrading)** — Moving an existing binding to <sdk-version>
+- **[Upgrading](Upgrading)** — Moving an existing binding to 11.0.0
 - **[Supported Features](Supported-Features)** — What Swift features are covered
 - **[How Bindings Map](How-Bindings-Map)** — Side-by-side Swift → C# examples
 - **[FAQ](FAQ)** — Common questions, gotchas, and platform notes
