@@ -186,6 +186,20 @@ A `[UnmanagedCallersOnly]` closure reverse-thunk cannot be emitted inside a gene
 
 **Impact**: The concrete-anchor completion-callback shape binds; optional/`Result`-closure completion handlers and open-generic-parent closures remain skipped with reason `GenericTypeCallback`. The method is surfaced only on the exact closed receiver `Wrapper<ConcreteClass>` — a subclass instantiation `Wrapper<Subclass>` is not covered because C# generics are invariant.
 
+### A `borrowing` parameter of generic type consumes the C# value
+
+Swift's `borrowing` modifier says the callee does not take ownership of the argument. When the parameter's type is a generic parameter (a `T` of a generic method or generic type), the binding has no way to lend the value, so it moves the value out of the C# object into the call. Your object is then marked consumed, just as after a `consuming` call, and using it again throws. The Swift declaration promises the value survives the call, so this can be surprising.
+
+Parameters of a concrete type marked `borrowing` are not affected, and a `borrowing self` receiver reads through the handle without moving it (see [Supported Features](Supported-Features)).
+
+**Impact**: Rare. Applies only when passing a value to a `borrowing` parameter whose type is a generic parameter of the method or type. **Workaround**: Treat the call as consuming and pass a fresh value, or wrap the generic call in a small non-generic Swift function that borrows the concrete type.
+
+### Calling a shorter `base` overload from an override calls the override again
+
+When a Swift method has a parameter with a default value, the binding also gives you a shorter C# overload that leaves that argument out. The shorter overload is not `virtual`. It calls the full method through Swift, and Swift sends the call to the most-derived implementation, which is your override. So inside an override of the full method, `base.Render(text)` with the defaulted argument left out comes back into your own override instead of reaching Swift's implementation. If the override always does that, it recurses until the stack overflows.
+
+**Impact**: Only an override that Swift calls (see [How Bindings Map — Subclassing a Swift class](How-Bindings-Map#subclassing-a-swift-class)) of a method with a defaulted parameter, when the override calls `base` without that argument. **Workaround**: Pass every argument when calling `base`, for example `base.Render(text, size)`. That call reaches Swift's own implementation.
+
 ### Apple SDK types the .NET bindings don't expose
 
 A Swift library's public surface routinely mentions types from Apple's own SDKs. Those bind by being mapped onto the corresponding .NET Apple binding (`URL` → `NSUrl`, and so on). Where no such .NET type exists, the member is **withdrawn rather than emitted against a type that isn't there** — an emitted reference to a missing type would fail to compile in your project. Two distinct cases show up in the report:

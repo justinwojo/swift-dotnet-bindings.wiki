@@ -1,6 +1,6 @@
 # Choosing .NET and Xcode
 
-Swift Bindings 11.0.0 works with .NET 10 on Xcode 26 or Xcode 27, and with .NET 11 on Xcode 27. No particular Xcode minor version is required. What has to line up is the .NET SDK, its Apple workload set, and the Xcode that workload set was built for. You do **not** need .NET 11 to use this release. A binding project and the apps that consume it can stay on .NET 10 for as long as you need.
+Swift Bindings 11.1 works with .NET 10 on Xcode 26 or Xcode 27, and with .NET 11 on Xcode 27. No particular Xcode minor version is required. What has to line up is the .NET SDK, its Apple workload set, and the Xcode that workload set was built for. You do **not** need .NET 11 to use this release. A binding project and the apps that consume it can stay on .NET 10 for as long as you need.
 
 This page covers how to pick a pairing, how to hold a machine (and a CI job) on it, and what changes if you later move to .NET 11. For how the versions you build with reach the people who consume your binding, see [Platform Compatibility](Platform-Compatibility).
 
@@ -106,7 +106,7 @@ This is the pairing from earlier releases, and nothing about it changes in 11.0.
    ```
 
    ```xml
-   <Project Sdk="SwiftBindings.Sdk/11.0.0">
+   <Project Sdk="SwiftBindings.Sdk/11.1.1">
      <PropertyGroup>
        <TargetFramework>net10.0-ios</TargetFramework>
      </PropertyGroup>
@@ -177,7 +177,7 @@ What is different on .NET 11:
 - **Apps check the bindings they reference.** A .NET 11 iOS, tvOS or Mac Catalyst app (Debug or Release, but not a NativeAOT publish) and a .NET 10 Mono app run a check on every referenced binding. A binding that carries Swift calls those engines can mishandle, without the evidence a current SDK records, fails the app build with `SWIFTBIND132`. Regenerate the binding with 11.0.0, or update the package. See [Troubleshooting](Troubleshooting#swiftbind132-a-referenced-binding-was-refused).
 - **Your binding's audience changes.** A binding project on `net11.0-*` packs as `net11.0-<platform>27.2`, which .NET 10 apps cannot restore (`NU1202` for a package reference, `NU1201` for a project reference). If you publish a binding for others, consider who is still on .NET 10 before you move it, or publish one package with a copy for each pairing (see [Publishing — One package for every toolchain](Publishing#one-package-for-every-toolchain)).
 
-A .NET 11 app can reference a `net10.0` binding package: NuGet accepts it, and the app runs it on CoreCLR in Debug (interpreter) and Release (ReadyToRun). A binding packed with 11.0.0 is checked when the app builds. A package built with an earlier release, including the `SwiftBindings.Apple.*` 26.2.x packages, carries no transition evidence and brings `SwiftBindings.Runtime` 0.20.x, so the app builds without that check. Its Swift-convention members are not guarded against the interpreter. If you publish one `net10.0` binding for both audiences, pack it with 11.0.0.
+A .NET 11 app can reference a `net10.0` binding package. NuGet accepts it, and the app runs it on CoreCLR in Debug (interpreter) and Release (ReadyToRun). A binding packed with 11.0.0 or later is checked when the app builds. A package built with an earlier release, including the `SwiftBindings.Apple.*` 26.2.x packages, doesn't record how its Swift calls are made and brings `SwiftBindings.Runtime` 0.20.x, so the app builds without that check and its Swift-convention members are not guarded against the interpreter. If you publish one `net10.0` binding for both .NET 10 and .NET 11 apps, pack it with the current release.
 
 ## Keep .NET 11 out of a .NET 10 build
 

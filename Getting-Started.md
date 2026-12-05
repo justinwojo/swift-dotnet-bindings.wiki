@@ -54,6 +54,12 @@ dotnet new swift-binding -n MyLibrary.Swift.MacCatalyst --platform maccatalyst
 dotnet new swift-binding -n MyLibrary.Swift.tvOS --platform tvos
 ```
 
+Repeat `--platform` to target several platforms from one project. The generated project lists each one in `<TargetFrameworks>`:
+
+```bash
+dotnet new swift-binding -n MyLibrary.Swift --platform ios --platform maccatalyst
+```
+
 The template targets .NET 10 by default. For a .NET 11 binding add `--framework net11.0`:
 
 ```bash
@@ -62,7 +68,7 @@ dotnet new swift-binding -n MyLibrary.Swift.iOS --framework net11.0
 
 That project targets `net11.0-ios`, and only .NET 11 apps can consume it. See [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11) for what else differs.
 
-For pre-built Apple system frameworks (WeatherKit, CryptoKit, etc.) use `--appleFramework Name` (short form `-ap Name`; see [Apple Frameworks](Apple-Frameworks)) — this produces a multi-TFM project.
+For Apple system frameworks (WeatherKit, CryptoKit, and others), use `--appleFramework Name` (short form `-ap Name`). This creates a multi-TFM project for every Apple platform that ships the framework. Add `--platform` to keep only the platforms you name. See [Apple Frameworks](Apple-Frameworks).
 
 This creates a minimal project:
 
@@ -137,7 +143,7 @@ var result = obj.DoSomething();
 
 > **Ownership:** Memory management is handled automatically in most cases. See [Ownership](Ownership) for details.
 
-> **Multi-platform:** Each binding package targets a single platform. For multiple platforms from the same library, create one binding project per platform (e.g., `MyLibrary.Swift.iOS` and `MyLibrary.Swift.macOS`).
+> **Multi-platform:** One binding project can target several platforms through `<TargetFrameworks>` (for example `net10.0-ios;net10.0-maccatalyst`), and one package serves them all. Your xcframework needs a slice for each platform you target.
 
 > **Mixed (Swift + Objective-C) frameworks:** A framework that ships both a Swift module and an Objective-C surface in one xcframework binds as a **single package**. The Objective-C companion assembly is embedded alongside the Swift bindings under `lib/`, so one `<PackageReference>` (or `<ProjectReference>`) delivers both APIs — no second package and no manual csproj edits. Mixed bindings can multi-target (`<TargetFrameworks>`) the same way pure-Swift bindings do — each platform's Objective-C companion is embedded under its own `lib/<tfm>/` slice in the single package. If the framework's Swift surface references an Objective-C type that can't be bound, the generator drops only the affected declarations (iterating to a fixpoint) so the rest of the binding still compiles — see [Known Limitations](Known-Limitations).
 
@@ -301,7 +307,7 @@ Skipped members include a reason (e.g., `UnsupportedSignature`, `UnsupportedClos
 
 ## Upgrading
 
-Already have Swift Bindings installed? See the **[Upgrading guide](Upgrading)**. Moving from 0.20.x to 11.0.0 needs no change of .NET or Xcode, but you do need to regenerate your bindings.
+If you already have Swift Bindings installed, see the **[Upgrading guide](Upgrading)**. Moving from 0.20.x to 11.x or from 11.0 to 11.1 does not require changing .NET or Xcode, but you do need to regenerate your bindings.
 
 ## Next Steps
 

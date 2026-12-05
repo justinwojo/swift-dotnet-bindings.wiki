@@ -40,7 +40,7 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 
 > **Platform availability** matches what Apple ships. Some frameworks like RealityKit and RoomPlan are iOS-only because Apple doesn't provide them on other platforms. If Apple expands availability in a future SDK, updated bindings will follow.
 
-**Update cadence.** The pre-built `SwiftBindings.Apple.*` packages are regenerated and published on each new Apple SDK train (new Xcode releases). They track the `validation-libraries.json` "apple-framework" entries and the Apple supplement package (`SwiftBindings.Apple`) carries the SDK version (e.g. 26.2.x). See the packages repo and `build/validation-libraries.json` for the exact current set and how to request additional frameworks.
+**Update cadence.** The pre-built `SwiftBindings.Apple.*` packages are regenerated and published with each new Xcode release, and the shared `SwiftBindings.Apple` supplement package carries the SDK version (e.g., `27.2.x`). See the packages repo and `build/validation-libraries.json` for the current list of frameworks and how to request additional ones.
 
 ---
 
@@ -49,7 +49,7 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 ### 1. Install the NuGet package
 
 ```bash
-dotnet add package SwiftBindings.Apple.WeatherKit --version 26.2.8
+dotnet add package SwiftBindings.Apple.WeatherKit --version 27.2.1
 ```
 
 ### 2. Write C# code
@@ -120,7 +120,7 @@ Apple framework bindings work on every runtime an app can use:
 - **.NET 10:** Mono on iOS, tvOS, and Mac Catalyst, with CoreCLR on macOS. Publish with `PublishAot` to use NativeAOT.
 - **.NET 11:** CoreCLR on every platform, using the interpreter in Debug and ReadyToRun in Release on iOS, tvOS, and Mac Catalyst. Publish with `PublishAot` to use NativeAOT.
 
-The `SwiftBindings.Apple.*` packages built for 11.0.0 carry 3 copies, labeled `net10.0-<platform>26.0`, `net10.0-<platform>27.2`, and `net11.0-<platform>27.2`. NuGet restores the newest copy the app's target framework allows. A .NET 10 app on any Xcode 26 release (such as 26.5) gets the `26.0` copy, as does a .NET 10 app on the Xcode 27.0 or 27.1 workload. MusicUnderstanding requires Xcode 27.2 or later, so it includes only the 2 `27.2` copies. A single package version works in .NET 10 and .NET 11 apps, and the `27.2` copies are generated against the iOS 27 SDK. The earlier `26.2.x` packages include only a .NET 10 copy, and a .NET 11 app skips the build check that guards Swift calls on the interpreter. Before you use one of those in a .NET 11 app, read [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11).
+The `SwiftBindings.Apple.*` packages built for 11.0.0 and later carry three copies, labeled `net10.0-<platform>26.0`, `net10.0-<platform>27.2`, and `net11.0-<platform>27.2`. NuGet restores the newest copy the app's target framework allows, so a single package version works in both .NET 10 and .NET 11 apps. A .NET 10 app on any Xcode 26 release (such as 26.5) gets the `26.0` copy, as does a .NET 10 app on the Xcode 27.0 or 27.1 workload. MusicUnderstanding requires Xcode 27.2 or later, so it includes only the two `27.2` copies. The `27.2` copies are generated against the 27.2 Apple SDKs. The earlier `26.2.x` packages include only a .NET 10 copy, so a .NET 11 app using them builds without the check that guards Swift calls on the interpreter. Before you use one in a .NET 11 app, read [Choosing .NET and Xcode](Choosing-a-Toolchain#moving-to-net-11).
 
 ```bash
 dotnet build
@@ -165,6 +165,7 @@ For example, a package built against the iOS 26.2 SDK has version **26.2.x**. Th
 
 | Package Version | Built Against | Minimum Deployment Target |
 |-----------------|---------------|---------------------------|
+| 27.2.1 | iOS/macOS/tvOS 27.2 SDK, plus a copy for .NET 10 apps on Xcode 26 ([see Build and run](#3-build-and-run)) | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 on .NET 10. macOS 14.0 and Mac Catalyst 17.0 on .NET 11. |
 | 26.2.8 | iOS/macOS/tvOS 26.2 SDK | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 |
 
 The **minimum deployment target** is the oldest OS version your app can run on. The **SDK version** determines which APIs are available in the bindings. APIs introduced after the minimum deployment target are still present in the bindings, but may not be available at runtime on older OS versions. Use .NET's platform guards to check availability:
@@ -216,7 +217,7 @@ When a framework supports multiple platforms (like CryptoKit on iOS, macOS, Mac 
 </PropertyGroup>
 
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.Apple.CryptoKit" Version="26.2.8" />
+  <PackageReference Include="SwiftBindings.Apple.CryptoKit" Version="27.2.1" />
 </ItemGroup>
 ```
 
@@ -229,7 +230,7 @@ If your app targets multiple Apple platforms, reference the same package from ea
 ```xml
 <!-- Shared across all platform targets -->
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.Apple.WeatherKit" Version="26.2.8" />
+  <PackageReference Include="SwiftBindings.Apple.WeatherKit" Version="27.2.1" />
 </ItemGroup>
 ```
 

@@ -294,7 +294,7 @@ The generator cannot break Swift retain cycles for you. If your Swift library ha
 
 ### `@MainActor` isolation
 
-A binding whose Swift counterpart is `@MainActor`-isolated carries a `[SwiftMainActor]` attribute. It's informational — .NET has no actor-isolation model — but in `DEBUG` builds the generated wrapper asserts it's invoked on the platform main thread, so an off-main-thread call is caught during development; in Release it's a no-op. Calling such an API off the main thread is unsupported in Swift, so keep those calls on the main thread.
+A binding whose Swift counterpart is `@MainActor`-isolated carries a `[SwiftMainActor]` attribute. The attribute is informational because .NET has no actor-isolation model, but in `DEBUG` builds the generated wrapper checks that `@MainActor` methods and properties are called on the platform main thread and throws `InvalidOperationException` if they aren't. In Release builds, the check is a no-op. Calling `@MainActor` APIs off the main thread is unsupported in Swift, so keep those calls on the main thread.
 
 ### Process exit / finalizer thread
 

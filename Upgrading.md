@@ -2,7 +2,7 @@
 
 This page is how you move an existing binding — or an app that consumes one — onto a newer Swift Bindings release. The mechanical steps are the same every time. What you have to change in your C# lives under the release you are jumping to.
 
-**Current release is 11.0.0.** If you are on 0.20.x, read **What 11.0.0 changes** below after you bump. If you are jumping more than one minor, start there and then walk the older sections from newest to oldest until you hit the version you left.
+**Current release is 11.1.1.** If you are on 11.0.x, read **What 11.1.0 and 11.1.1 change** below after updating. If you are on 0.20.x, read **What 11.0.0 changes** as well. If you are jumping across multiple minor versions, start with **What 11.1.0 and 11.1.1 change** and work backward through each older section until you reach the version you left.
 
 If you only consume a pre-built package (Nuke, Lottie, `SwiftBindings.Apple.*`), skip to [If you consume a package](#if-you-consume-a-package) — you don't need the SDK or the template.
 
@@ -24,15 +24,15 @@ Open each binding project's `.csproj` and update the SDK version:
 
 ```xml
 <!-- Before -->
-<Project Sdk="SwiftBindings.Sdk/0.20.2">
+<Project Sdk="SwiftBindings.Sdk/11.0.0">
 
 <!-- After -->
-<Project Sdk="SwiftBindings.Sdk/11.0.0">
+<Project Sdk="SwiftBindings.Sdk/11.1.1">
 ```
 
 The SDK automatically references the matching `SwiftBindings.Runtime`, so the SDK pin is the only version you set. Generated projects declare a bounded Runtime range (for 0.20.x: `[0.20.0, 0.21.0)`) so a Runtime **patch** floats forward and a Runtime **minor** cannot load under an older binding. See [Version Coexistence](Version-Coexistence) for why the range is bounded, and why two bindings built a Runtime-minor apart cannot be installed together.
 
-> **`SwiftBindings.Apple` supplement.** Per-framework packages (`SwiftBindings.Apple.CryptoKit`, `SwiftBindings.Apple.StoreKit2`, …) reference a single shared [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) supplement transitively. It carries Swift-only value types that have no ObjC bridge and tracks the Apple SDK train (`27.2.0` with 11.0.0) on its own cadence — the SDK / Runtime / Templates trio still follows semver. The supplement stayed at **26.2.8** through 0.16, 0.17, 0.18, **and 0.19.0**: it declares a floor-only Runtime range, so the published package rides forward without a republish. See [Apple Frameworks](Apple-Frameworks).
+> **`SwiftBindings.Apple` supplement.** Per-framework packages (`SwiftBindings.Apple.CryptoKit`, `SwiftBindings.Apple.StoreKit2`, …) reference a single shared [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) supplement transitively. It carries Swift-only value types that have no ObjC bridge. Its version tracks the Apple SDK (`27.2.0` with 11.0.0, `27.2.1` with 11.1.0 and 11.1.1), while the SDK, Runtime and Templates packages follow semver. Through 0.19.0 the supplement declared a floor-only Runtime range, so **26.2.8** served 0.16 through 0.19.0 without a republish. From 11.0.0 the runtime checks it like any other binding, so if you reference `SwiftBindings.Apple` directly, update it along with the SDK. See [Apple Frameworks](Apple-Frameworks).
 
 Then rebuild:
 
@@ -72,7 +72,52 @@ dotnet add package SwiftBindings.Apple.StoreKit2
 
 Then rebuild the app. If the binding author regenerated on 0.19.0, **your call sites can break** the same way theirs did — Objective-C names and overload names moved. Follow the `CS0117` / `CS0115` / `CS1061` / `CS1501` to the new name; there are no compatibility shims.
 
-From 11.0.0 on, an iOS, tvOS or Mac Catalyst app that runs on Mono (.NET 10) or on .NET 11 CoreCLR checks each binding it references and stops the build with `SWIFTBIND132` if one makes Swift calls those engines can mishandle and was built without the records the check reads. Update that package to a version built with 11.0.0. See [New: apps check the bindings they reference](#new-apps-check-the-bindings-they-reference-swiftbind132).
+From 11.0.0 on, an iOS, tvOS or Mac Catalyst app that runs on Mono (.NET 10) or on .NET 11 CoreCLR checks each binding it references and stops the build with `SWIFTBIND132` if one makes Swift calls those engines can mishandle and was built without the records the check reads. Update that package to a version built with 11.0.0 or later. See [New: apps check the bindings they reference](#new-apps-check-the-bindings-they-reference-swiftbind132).
+
+From 11.1.0 on, an app on the 11.1 runtime needs every binding package built with 11.1.0 or later, including the `SwiftBindings.Apple.*` framework packages at 27.2.1. See [What 11.1.0 and 11.1.1 change](#what-1110-and-1111-change).
+
+---
+
+## What 11.1.0 and 11.1.1 change
+
+11.1.0 lets Swift call your C# overrides, makes a canceled async call report what Swift actually did, and binds more of a typical library. Some generated names and types changed, so plan to fix a few call sites after you regenerate. 11.1.1 is a patch that fixes default parameter values 11.1.0 removed from existing overloads.
+
+### Upgrading from 11.0.x
+
+1. Bump each binding project's SDK pin to `11.1.1`, as in [How to upgrade](#how-to-upgrade), and rebuild. **Regenerate every binding.** The 11.1 runtime refuses a binding built with 11.0 when the app loads it (`SwiftRuntimeContractMismatchException`), and the build stops earlier with `SWIFTBIND144` when it can see the mismatch.
+2. Update the `SwiftBindings.Apple.*` framework packages (such as `SwiftBindings.Apple.StoreKit2`) to `27.2.1`. If you reference `SwiftBindings.Apple` or `SwiftBindings.Runtime` directly, update those too: `SwiftBindings.Apple` 27.2.1 needs `SwiftBindings.Runtime` 11.1.0 or later.
+3. Rebuild anything compiled against an 11.0 binding, and follow the compiler errors and warnings through the changes below.
+
+A binding built with 11.1.0 still loads on the 11.1.1 runtime. Regenerate it with 11.1.1 to pick up the overload fix.
+
+### Changed: overrides
+
+- **Only `open` members are `virtual`.** Overriding a Swift member that isn't `open` now fails with `CS0506`. Swift never called those overrides, so move that code into a method of your own.
+- **Swift calls your override** for synchronous, non-throwing `open` members with simple signatures. See [How Bindings Map — Subclassing a Swift class](How-Bindings-Map#subclassing-a-swift-class). The new `SB1004` warning marks overrides Swift won't call.
+- **Keep the object alive while Swift may call it.** If it is garbage-collected without being disposed and Swift then calls one of its overrides, the app terminates with a message naming the member. Keep a reference, or call `SwiftOverrides.KeepAliveUntilDisposed(obj)` and dispose the object later.
+- **Pass every argument when calling `base`.** A shorter overload calls back into your own override. See [Known Limitations — Calling a shorter `base` overload](Known-Limitations#calling-a-shorter-base-overload-from-an-override-calls-the-override-again).
+
+### Changed: names and signatures
+
+- **Some names changed** to avoid collisions. A `static` protocol requirement that shares its name with an instance requirement is now `Static{Name}`. A subclass method that differs from an inherited method only by its argument labels now includes them (`scale(times:)` binds as `ScaleTimes`). Some renamed members keep the old name as an `[Obsolete]` forwarder.
+- **Some optional parameters are now required.** When two overloads would both accept a call once their optional arguments are left out, one of them makes those parameters required. Pass the value where the compiler asks for it. In 11.1.0 the older overload sometimes lost its defaults, which broke calls that relied on them. From 11.1.1 the overload a newer SDK added is the one that loses them. See [How Bindings Map — Overloads with default arguments](How-Bindings-Map#overloads-with-default-arguments).
+- **Properties isolated to an actor other than the main actor are async.** Read one with `Get{Name}Async()`. It has no setter, so use the type's methods to change its state. Subscripts isolated to such an actor are no longer bound.
+- **Some types changed.** `Result<T, any Error>` callbacks and `[any Error]` use `AnyError` instead of `ExistentialContainer1`. `any Encodable` and `any Decodable` results use `ISwiftEncodable` and `ISwiftDecodable` instead of `object`.
+- **A completion handler whose value is valid only during the callback no longer gets an `…Async` overload.** Use the callback form.
+
+### Changed: behavior
+
+- **Cancellation waits for Swift.** Canceling a `CancellationToken` asks Swift to cancel, and the `Task` reports what Swift actually did. A purchase that went through is no longer reported as canceled. To stop waiting right away, use `task.WaitAsync(token)`. See [How Bindings Map — Cancellation semantics](How-Bindings-Map#cancellation-semantics).
+- **Invalid enum values throw `ArgumentOutOfRangeException`.** Passing a C# enum value that matches no Swift case used to crash the app. SwiftUI view sessions also throw `ArgumentOutOfRangeException` where they threw `InvalidOperationException`.
+- **`@MainActor` properties check the thread in Debug builds.** Using one off the main thread throws `InvalidOperationException`, as `@MainActor` methods already did.
+
+### Also in 11.1.0
+
+More of a typical library binds: enum initializers, protocol-extension members, async members of generic classes, members that use a typealias, and `…Async` overloads for completion handlers that report an error. Calling members on a Swift protocol value through its C# interface now works for child protocols, protocol compositions, and protocols with `static` or `init` requirements. A C# implementation of a Swift `async` requirement no longer blocks a Swift thread in most cases. Members typed as an Objective-C protocol take the platform interface (such as `IMTLTexture`) instead of `object`.
+
+If the generator reports `SWIFTBIND145`, it skipped a member (or stopped generation) due to a generator bug. See [Troubleshooting](Troubleshooting#generator-errors).
+
+The `SwiftBindings.Apple` supplement version is `27.2.1`.
 
 ---
 

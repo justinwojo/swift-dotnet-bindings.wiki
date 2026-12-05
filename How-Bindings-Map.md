@@ -29,6 +29,25 @@ public partial class ImagePipeline : ISwiftObject, IDisposable
 
 Classes use `SafeHandle`-based ARC. `retain` on creation, `release` on `Dispose()` *and* on the GC finalizer — so disposal is **optional**. Use `using` when you want deterministic cleanup of scarce resources (file handles, caches), the same reason you'd use `using` on a `FileStream`. See [Ownership](Ownership).
 
+A Swift class returned to C# comes back as its most-derived bound type, so a cast to the real subclass works. An object you created from your own C# subclass comes back as that same object.
+
+### Subclassing a Swift class
+
+The `open` members of a Swift class are `virtual` in C#, so a C# subclass can override them. Members that aren't `open` are not `virtual`, so overriding one fails with `CS0506`. The one exception is a member that another class in the same library overrides.
+
+Swift calls your override when the member is a synchronous, non-throwing, non-generic `open` method or property whose parameters and result are numbers, `Bool`, `String`, classes from the same library, or optionals of those. Your subclass must also call a synchronous, non-failable, non-throwing base constructor that takes only those parameter types. For any other override, Swift's own calls still run Swift's implementation, and the analyzer reports an `SB1004` warning.
+
+```csharp
+class LoudLabeler : Labeler          // Labeler is an open Swift class
+{
+    public override string Label(string text) => base.Label(text).ToUpperInvariant();
+}
+```
+
+Swift reaches the override only while the C# object is alive. If Swift may still call it after your code drops its last reference, keep a reference, or call `SwiftOverrides.KeepAliveUntilDisposed(obj)` and dispose the object when Swift is done with it. If the object is collected without being disposed and Swift calls an override, the app terminates with a message naming the member. After `Dispose()`, Swift's calls run Swift's own implementation.
+
+When an override calls `base`, pass every argument. See [Known Limitations — Calling a shorter `base` overload](Known-Limitations#calling-a-shorter-base-overload-from-an-override-calls-the-override-again).
+
 ---
 
 ## Structs
@@ -102,6 +121,8 @@ public static partial class DirectionExtensions
     public static Direction Opposite(this Direction self) { ... }
 }
 ```
+
+C# lets an enum hold any value of its underlying type, such as `(Direction)7` or a value read from storage. Passing a value that matches no Swift case throws `ArgumentOutOfRangeException` before the call reaches Swift.
 
 ### Enums with associated values
 
@@ -239,6 +260,7 @@ Both method signatures and properties use idiomatic C# types.
 | `UnsafeMutableRawBufferPointer` | `Span<byte>` (sync parameters; not returns or escaping/async positions) |
 | `UnsafeRawBufferPointer` | `ReadOnlySpan<byte>` (same scope) |
 | `AnyObject` | `object` (see [`AnyObject`](#anyobject) below) |
+| `any Encodable` / `any Decodable` | `ISwiftEncodable` / `ISwiftDecodable` (see below) |
 
 ```swift
 // Swift
@@ -271,6 +293,10 @@ finally { (item as IDisposable)?.Dispose(); }
 ```
 
 `AnyObject?` and collections or closures of `AnyObject` are not bound yet. See [Known Limitations](Known-Limitations#anyobject-inside-optionals-collections-and-closures).
+
+### `any Encodable` and `any Decodable`
+
+A Swift `any Encodable` or `any Decodable` value comes back as `ISwiftEncodable` or `ISwiftDecodable`. It holds the value Swift created, and passing it back to Swift hands over that same value. A bound Swift type that conforms to `Encodable` or `Decodable` can be passed as itself. Your own C# implementation of either interface can't be, because Swift would need to call its `encode(to:)` or `init(from:)`, so passing one throws `NotSupportedException` before the call.
 
 ---
 
@@ -325,25 +351,29 @@ public Task ValidateAsync(CancellationToken cancellationToken = default) { ... }
 
 Async methods are emitted with the standard `CancellationToken cancellationToken = default` trailing parameter — including on members that come from a cross-module extension. The generator creates a Swift wrapper function that bridges the async boundary using a `@_cdecl` callback. The C# side uses `TaskCompletionSource<T>` to convert the callback into a standard .NET `Task`. Throwing variants surface `SwiftException<TError>`. Implementing a Swift `async` protocol requirement *from C#* is also supported for primitive shapes — see [Supported Features](Supported-Features#implementing-async-protocol-requirements-from-c).
 
+A Swift method that reports its result through a completion handler can also get a `…Async` overload that returns a `Task`, including when the handler reports an error. A reported error faults the `Task` with the same `SwiftException<TError>` a thrown error would. A handler whose value is valid only while the callback runs gets no `Task` overload, so use the callback form for that one.
+
 ### Cancellation semantics
 
-Cancelling the token completes the returned `Task` as **`Canceled`** — `await` throws `OperationCanceledException`, it does not fault with some other exception:
+Canceling the token **asks Swift to cancel**. The returned `Task` then reports what the Swift call actually did:
+
+- If Swift stops and throws `CancellationError`, the `Task` is **`Canceled`** and `await` throws `OperationCanceledException` carrying your token.
+- If Swift finishes anyway, the `Task` completes with its result. A purchase that went through is reported as a purchase, not as a cancellation.
+- If Swift throws another error, the `Task` faults with that error.
+
+Swift's cancellation is cooperative, so a Swift function stops early only where it checks `Task.isCancelled` or calls `Task.checkCancellation()`, just as it would when called from Swift. To stop waiting as soon as the token fires, whatever Swift does, use `WaitAsync`:
 
 ```csharp
 using var cts = new CancellationTokenSource();
-var task = obj.LoadImageAsync(url, cts.Token);
-cts.Cancel();
+var call = obj.LoadImageAsync(url, cts.Token);
 
-try { var image = await task; }
-catch (OperationCanceledException) { /* the canonical .NET shape */ }
+try { var image = await call.WaitAsync(cts.Token); }
+catch (OperationCanceledException) { /* stopped waiting. call still settles on its own */ }
 ```
 
-Two details worth knowing:
+A token that is already canceled when you call the method returns a `Canceled` `Task` without calling Swift at all.
 
-- **A token that is already cancelled short-circuits**: the binding returns an already-cancelled `Task` without calling into Swift at all.
-- **For a real Swift `async` method the Swift task is also cancelled**, by calling Swift's `Task.cancel()`. That is Swift's *cooperative* cancellation, so the Swift function stops early only where it checks `Task.isCancelled` / `Task.checkCancellation()` — exactly as it would from Swift. The C# `Task` becomes `Canceled` immediately either way, so a Swift function that ignores cancellation keeps running to completion in the background after you have already observed the cancellation.
-
-A `Task` overload synthesized over a Swift **completion-handler** API (as opposed to a real Swift `async` function) is different: there is no Swift task to cancel, so the token cancels the returned `Task` only and the underlying operation runs to completion. The generated XML doc on the `cancellationToken` parameter says which one you have.
+A `Task` overload for a Swift **completion-handler** method works the same way, except that the method gives Swift no task to cancel. The token is checked only before the call, so canceling it later has no effect on Swift, and the `Task` still reports what the completion handler delivers. The generated XML doc on the `cancellationToken` parameter says which kind you have.
 
 ---
 
@@ -395,6 +425,8 @@ using AnyError? err = obj.LastError();      // (any Error)? → AnyError? (nulla
 if (err is not null)
     Console.WriteLine(err.LocalizedDescription);
 ```
+
+The same type carries an error inside another type: a `Result<T, any Error>` handed to a callback and an `[any Error]` array both use `AnyError`. Each `AnyError` holds its own copy of the error, so it stays valid after the `Result` or array it came from is gone.
 
 `AnyError` owns the boxed error's retain and releases it on `Dispose()`/finalization, so dispose it (or use `using`) when you take ownership of a returned error — the same rule as any other owned Swift value. Two things to note if you used an earlier preview: `(any Error)?` is a **nullable reference** (`AnyError?`), so test with `is null` / `is not null`, not `.HasValue`/`.Value`; and `AnyError` is `IDisposable`, so the `SB1001` analyzer flags an undisposed owned local.
 
@@ -576,6 +608,12 @@ Two consequences worth knowing:
 - **Overload disambiguation never falls back to a number.** The ladder has no numeric rung — it runs out of ideas and refuses instead — and a build gate reads the resolver's own assignment records and fails the build if a numbered overload name ever appears. **This is a statement about overloads, not about every name in a binding.** Numbers still reach a name through the separate de-collision layer described below, which is not the overload resolver and which the gate does not read: scheme 3 there resolves two Swift names differing only by case (`url` / `URL` → `Url` / `Url2`) with a digit on purpose, because a case-only pair carries no semantic difference to derive a token from. If you see a trailing digit, check which layer produced it before reading it as a disambiguated overload.
 - **A name is derived from its whole family**, so adding or removing an overload upstream can move a sibling onto a different rung and change its C# name. Treat an overload set's names as tied to the library version you built against.
 
+### Overloads with default arguments
+
+When a call matches two overloads, Swift picks the one that needs fewer default values. C# reports the same call as ambiguous (`CS0121`). So when two overloads would both accept a call once their optional arguments are left out, one of them makes those parameters required, and you pass them explicitly.
+
+Usually the longer overload is the one that loses its defaults. When one of the two was added in a newer SDK than the other, the newer one loses them instead, and the older one keeps the defaults it had, so code written against the older SDK still compiles. A shorter call that only one overload accepts stays available.
+
 ### Collisions with something else in scope
 
 A name can also collide with a nested type, a sibling property, its own enclosing type, a type parameter of its declaring type, or a member inherited from the BCL. The token tells you which side of the collision moved:
@@ -602,6 +640,8 @@ Two further member-side renames sit outside that table, in the name shaper rathe
 
 - **`Swift` suffix** — the member collides with something the generated C# class inherits rather than with a sibling. A generated class inherits `Dispose()`, so a Swift `dispose()` binds as `DisposeSwift()`.
 - **Type-parameter collision** — the member's name equals a type parameter of its declaring type, which C# forbids. It takes the same `Method`/`With` shapes as scheme 6, and is resolved on the final name, after any `Async` suffix.
+
+Two more renames keep the members of one type apart. A `static` protocol requirement that shares its name with an instance requirement binds as `Static{Name}`. A subclass method that differs from an inherited method only by its argument labels includes the labels in its name, so `scale(times:)` binds as `ScaleTimes`.
 
 Renames that a downstream binding needs are carried in the module database rather than recomputed by the consumer: class instance methods persist their full emitted identity, name and parameter types together, and renamed properties carry their own ledger entry. That is what keeps a cross-module reference agreeing with the name the producing module actually emitted.
 
