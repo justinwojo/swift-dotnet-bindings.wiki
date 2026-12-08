@@ -75,16 +75,39 @@ Use `SwiftFrameworkDependency` for dependencies that have no sibling binding csp
 **What it does:**
 - **Generator analysis** — provides the xcframework path so the generator can parse its ABI JSON and resolve cross-module types
 - **Wrapper compilation** — adds `-F` search paths so `swiftc` can find the dependency module
-- **Pack-time identity** — `PackageId` and `PackageVersion` name the NuGet package that *owns* this xcframework so pack can validate the graph. They do **not** inject a `<PackageReference>`.
+- **Wrapper link** — links a **static** dependency's code into the wrapper (see [Static dependencies](#static-dependencies-are-linked-into-the-wrapper))
+- **Pack-time identity** — for a **dynamic** dependency, `PackageId` and `PackageVersion` name the NuGet package that ships it so pack can validate the graph. They do **not** inject a `<PackageReference>`.
 
 **What it does NOT do:**
 - Put the dependency's C# assembly on this project's compile
 - Auto-inject a `<PackageReference>` into this project or into the nupkg
-- Bundle the dependency xcframework into *this* package
+- Bundle a dynamic dependency's xcframework into *this* package
 
 The SFD is the native half; the `PackageReference` (or a `<ProjectReference>` for a sibling) is the managed half. Missing the managed ref is `SWIFTBIND081` (`CS0246` on a generated type name). A dependency that is genuinely native-only and whose types never reach the generated C# can opt out with `NativeOnly="true"`.
 
-`PackageId` and `PackageVersion` are **required at pack time**. Missing either is error `SWIFTBIND040` — not a warning, and not suppressible. There is no "omit the metadata for internals" pack path. For an internal framework you do not publish, either give it its own small NuGet and reference that, or **remove the SFD before pack** and have consumers add a `<NativeReference>` (see below). Missing metadata is a pack-only check; a plain `dotnet build` still runs (the same `SWIFTBIND040` code is reused for a different invariant — source dropped but no wrapper referenced — that *does* fail a regular build).
+For a dynamic dependency, `PackageId` and `PackageVersion` are **required at pack time**: missing either is error `SWIFTBIND040`. A static dependency needs neither. A plain `dotnet build` does not check the metadata (the same `SWIFTBIND040` code is reused for a different invariant — source dropped but no wrapper referenced — that *does* fail a regular build).
+
+### Static dependencies are linked into the wrapper
+
+The SDK reads each slice of a `<SwiftFrameworkDependency>`. When every slice is a static archive (a library-type xcframework of `.a` files) or a static framework, the binding's Swift wrapper links the code it uses, so the wrapper framework your package ships already carries it. Consequences:
+
+- **No metadata, no reference.** The item needs no `PackageId`/`PackageVersion`, and neither the binding nor the app needs a `PackageReference`, `ProjectReference` or `NativeReference` for the library's native code. Add a managed reference only when the generated C# names one of the library's types (`CS0246`).
+- **Unreferenced code is dropped.** Like any static link, only the archive members the wrapper uses are kept. If the library has components that register themselves from static initializers (C constructors, C++ global objects, Objective-C `+load`) and nothing references them, add `ForceLoad="true"` (library-type xcframeworks only) to link the whole archive:
+
+  ```xml
+  <SwiftFrameworkDependency Include="../Common.xcframework" ForceLoad="true" />
+  ```
+
+- **One copy per app.** The wrapper is the only image that carries the library. Anything else that ships the same archive into the app gives it a second copy: Objective-C classes implemented in two images, and separate static state, so whatever one copy registers the other never sees. The SDK warns with `SWIFTBIND147` when a `NativeReference` or a referenced assembly (a classic Objective-C binding's `.resources` payload) ships the same library.
+
+#### Depending on a classic Objective-C binding of the same library
+
+A common case: a vendor ships a static library, and an existing .NET Objective-C binding package (`IsBindingProject`, with its own `NativeReference` to the archive) already binds part of it. Your Swift library links against the same archive.
+
+- **If your binding's API does not use the classic binding's types** (the usual case), declare the archive as a `<SwiftFrameworkDependency>` with no metadata (plus `ForceLoad="true"` if it registers from static initializers), and do **not** reference the classic package. The app then gets one copy, through your wrapper. An app that wants the classic binding's API too should use a dynamic build of the library, or take the API from one package only.
+- **If your binding's API does use its types,** you need the reference, and the app gets two copies (`SWIFTBIND147`). A static library cannot be shared between two images; publish a **dynamic** xcframework of it and make both packages depend on that instead.
+
+A `<ProjectReference>` to such a classic binding project does not link its archive into your wrapper. If the archive sits next to it and is static, the build stops with `SWIFTBIND146` and asks you to declare it as a `<SwiftFrameworkDependency>`, which is the only way to link it (and to set `ForceLoad`). A dynamic framework next to a non-SwiftBindings project is linked automatically.
 
 ### ModuleDatabase
 
@@ -102,7 +125,9 @@ Advanced escape hatches (rarely needed):
 | Scenario | Mechanism |
 |----------|-----------|
 | Sibling binding project (same solution) | `ProjectReference` only |
-| Internal framework (ObjC-only, no bindings) | `SwiftFrameworkDependency` for **build**; exclude it before pack, *or* publish it as its own NuGet and reference that |
+| Internal static library or static framework | `SwiftFrameworkDependency` with no metadata (add `ForceLoad="true"` if it registers from static initializers); the wrapper carries it |
+| Internal dynamic framework (ObjC-only, no bindings) | `SwiftFrameworkDependency` for **build**; publish it as its own NuGet and reference that (`PackageId`/`PackageVersion`), or exclude it before pack |
+| Classic Objective-C binding of a static library you also link | `SwiftFrameworkDependency` for the archive; no reference to the classic package unless your API uses its types (see [above](#depending-on-a-classic-objective-c-binding-of-the-same-library)) |
 | External pre-built xcframework | `SwiftFrameworkDependency` **and** matching `PackageReference` (both required) |
 | NuGet package dependency | `PackageReference` for restore + `SwiftFrameworkDependency` if this project also needs the xcframework at generation time |
 
@@ -130,28 +155,30 @@ Internal frameworks:
 - **Do NOT get a binding project** — there's no Swift API to bind
 - **Are declared as `SwiftFrameworkDependency`** — so the wrapper compiler can find them
 
+What happens at pack depends on how the framework is linked:
+
+- **Static** (`.a` archives or a static framework): the wrapper links its code and your package carries it. Declare it with no metadata; nothing else is needed, at pack or in the app.
+- **Dynamic**: the wrapper loads it at runtime, and your package does not ship it. Publish it as its own NuGet and give the item `PackageId`/`PackageVersion` plus a `PackageReference`, or remove the item before `dotnet pack` and have consumers add a `NativeReference` (`SWIFTBIND040`).
+
 ```xml
 <!-- SwiftBindings.Payments.Auth.csproj -->
 <ItemGroup>
   <!-- Public dependency — use ProjectReference -->
   <ProjectReference Include="../PaymentsCore/SwiftBindings.Payments.Core.csproj" />
 
-  <!-- Internal dependency — native search path for build. Either publish
-       PaymentsCrypto as its own NuGet and add PackageId/PackageVersion + a
-       PackageReference, or remove this item before `dotnet pack`
-       (SWIFTBIND040). -->
+  <!-- Internal static library: linked into this binding's wrapper. -->
   <SwiftFrameworkDependency Include="../PaymentsCrypto/PaymentsCrypto.xcframework"
                             NativeOnly="true" />
 </ItemGroup>
 ```
 
-`NativeOnly="true"` tells the SDK the item is not expected to contribute C# types (`SWIFTBIND081` will not fire). It does **not** relax `SWIFTBIND040`: pack still needs `PackageId`/`PackageVersion`, or the item has to come out of the project before pack.
+`NativeOnly="true"` tells the SDK the item is not expected to contribute C# types (`SWIFTBIND081` will not fire). It does **not** relax `SWIFTBIND040` for a dynamic framework: pack still needs `PackageId`/`PackageVersion`, or the item has to come out of the project before pack.
 
 > **Only declare frameworks that your Swift module actually `import`s.** Declaring unused dependencies won't break the build, but it clutters the build graph and slows generation. ObjC-only xcframeworks are a supported dependency kind — the generator detects them via the framework's `module.modulemap`, adds them to the wrapper compiler's `-F` search path, and simply skips them during Swift ABI parsing (since there's no Swift type surface to load). What the generator does reject is a xcframework that has **neither** a Swift `.swiftmodule` **nor** an ObjC `module.modulemap` — typically a Swift framework built without library evolution support, which should not be used as a binding dependency at all.
 
 ### Runtime bundling of internal frameworks
 
-Internal frameworks still need to be in the app bundle at runtime. Since `SwiftFrameworkDependency` does not bundle the dependency xcframework into the NuGet package, consumers must add internal frameworks as native references in their app project:
+A **static** internal framework needs nothing at runtime: its code is in the binding's wrapper. A **dynamic** one must be in the app bundle. Since `SwiftFrameworkDependency` does not bundle a dynamic xcframework into the NuGet package, consumers of a package that removed the item before pack must add it as a native reference in their app project:
 
 ```xml
 <!-- Consumer app project -->
@@ -164,7 +191,7 @@ Internal frameworks still need to be in the app bundle at runtime. Since `SwiftF
 </ItemGroup>
 ```
 
-> For `ProjectReference` consumers (local development), internal frameworks propagate automatically via `GetNativeManifest`. The manual `NativeReference` is only needed by NuGet package consumers.
+> For `ProjectReference` consumers (local development), dynamic internal frameworks propagate automatically via `GetNativeManifest`. The manual `NativeReference` is only needed by NuGet package consumers. Never add one for a static dependency: the app would get a second copy of its code.
 
 ---
 

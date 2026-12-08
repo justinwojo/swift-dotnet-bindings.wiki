@@ -108,13 +108,23 @@ Install the platform workload (`dotnet workload install ios`) or use a versioned
 
 ### SWIFTBIND040 — Dependency metadata
 
-Every `<SwiftFrameworkDependency>` needs `PackageId` **and** `PackageVersion`. Missing either is a **pack-time error**, not a warning:
+What a `<SwiftFrameworkDependency>` needs at pack time depends on how the dependency is linked. The SDK reads each slice of the xcframework to tell.
+
+**A static library** (a library-type xcframework of `.a` archives, or a static framework) needs no metadata. The binding's Swift wrapper links its code, so your package already carries it into every app. Don't add a `PackageReference` or `NativeReference` for its native code:
+
+```xml
+<SwiftFrameworkDependency Include="../Common.xcframework" ForceLoad="true" />
+```
+
+`ForceLoad="true"` (library-type xcframeworks only) links the whole archive. Use it when the library has components that register themselves from static initializers (C constructors, C++ globals, Objective-C `+load`) and nothing references them; without it the linker drops them. See [Static dependencies](Multi-Framework-Libraries#static-dependencies-are-linked-into-the-wrapper).
+
+**A dynamic framework** is loaded by the wrapper at runtime, and your package does not ship it. It needs `PackageId` **and** `PackageVersion`, naming the package that does. Missing either is a pack-time error:
 
 ```
-error SWIFTBIND040: SwiftFrameworkDependency 'Dep.xcframework' is missing PackageId or PackageVersion metadata.
+error SWIFTBIND040: SwiftFrameworkDependency 'Dep.xcframework' is a dynamic library (or its slices could not be read as static archives), and it is missing PackageId or PackageVersion metadata. This binding's wrapper loads it at runtime, but this package does not ship it, so the app must get it from the package that does. ...
 ```
 
-That metadata identifies the NuGet package that owns the xcframework. It does **not** inject a `<PackageReference>` — add the matching one yourself (or a `<ProjectReference>` for a sibling) so restore actually pulls the dependency. See `SWIFTBIND081` if you set the metadata and still get `CS0246` on a generated type.
+The metadata does **not** inject a `<PackageReference>`. Add the matching one yourself (or a `<ProjectReference>` to the project that packs it), so NuGet makes it a dependency of your package. See `SWIFTBIND081` if you get `CS0246` on a generated type.
 
 ```xml
 <SwiftFrameworkDependency Include="../Dep.xcframework"
@@ -123,7 +133,7 @@ That metadata identifies the NuGet package that owns the xcframework. It does **
 <PackageReference Include="Dep.Swift.iOS" Version="1.0.0" />
 ```
 
-For an internal framework you do not publish as its own NuGet, **remove the SFD before pack** (or give it a package). There is no "omit the metadata and suppress a warning" path. Consumers then add a `<NativeReference>` for that xcframework. See [Multi-Framework Libraries — Internal vs Public Dependencies](Multi-Framework-Libraries#internal-vs-public-dependencies).
+An xcframework whose slices can't be read, or mix static and dynamic, is treated as dynamic.
 
 ---
 
@@ -214,7 +224,7 @@ dotnet pack FeatureModule.Swift.iOS --no-build -c Release /p:Version=2.5.0 -o pa
 
 ### Dependency declaration
 
-Use `<ProjectReference>` alone for sibling binding projects in the same solution — the SDK auto-discovers the sibling's xcframework and wires it through the generator, wrapper compiler, and `dotnet pack` (transitive `<PackageReference>`) automatically. Use `<SwiftFrameworkDependency>` with `PackageId` and `PackageVersion` for external pre-built xcframeworks (and without metadata for internal helpers that won't be published). See [Multi-Framework Libraries](Multi-Framework-Libraries) for the full dependency guide.
+Use `<ProjectReference>` alone for sibling binding projects in the same solution — the SDK auto-discovers the sibling's xcframework and wires it through the generator, wrapper compiler, and `dotnet pack` (transitive `<PackageReference>`) automatically. Use `<SwiftFrameworkDependency>` for pre-built xcframeworks that have no sibling binding project. A static one needs no metadata: the wrapper links its code and your package carries it. A dynamic one needs `PackageId` and `PackageVersion` naming the package that ships it, plus a reference to that package ([SWIFTBIND040](#swiftbind040--dependency-metadata)). See [Multi-Framework Libraries](Multi-Framework-Libraries) for the full dependency guide.
 
 ---
 
