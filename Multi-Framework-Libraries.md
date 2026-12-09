@@ -98,7 +98,7 @@ The SDK reads each slice of a `<SwiftFrameworkDependency>`. When every slice is 
   <SwiftFrameworkDependency Include="../Common.xcframework" ForceLoad="true" />
   ```
 
-- **One copy per app.** The wrapper is the only image that carries the library. Anything else that ships the same archive into the app gives it a second copy: Objective-C classes implemented in two images, and separate static state, so whatever one copy registers the other never sees. The SDK warns with `SWIFTBIND147` when a `NativeReference` or a referenced assembly (a classic Objective-C binding's `.resources` payload) ships the same library.
+- **One copy per app.** The wrapper is the only image that carries the library. Anything else that ships the same archive into the app gives it a second copy: Objective-C classes implemented in two images, and separate static state, so whatever one copy registers the other never sees. The SDK warns with `SWIFTBIND147` when a `NativeReference` or a referenced assembly (a classic Objective-C binding's `.resources` payload) ships a library of the same name. The check matches by name, so two unrelated libraries that happen to share one also trigger it.
 
 #### Depending on a classic Objective-C binding of the same library
 
@@ -107,7 +107,7 @@ A common case: a vendor ships a static library, and an existing .NET Objective-C
 - **If your binding's API does not use the classic binding's types** (the usual case), declare the archive as a `<SwiftFrameworkDependency>` with no metadata (plus `ForceLoad="true"` if it registers from static initializers), and do **not** reference the classic package. The app then gets one copy, through your wrapper. An app that wants the classic binding's API too should use a dynamic build of the library, or take the API from one package only.
 - **If your binding's API does use its types,** you need the reference, and the app gets two copies (`SWIFTBIND147`). A static library cannot be shared between two images; publish a **dynamic** xcframework of it and make both packages depend on that instead.
 
-A `<ProjectReference>` to such a classic binding project does not link its archive into your wrapper. If the archive sits next to it and is static, the build stops with `SWIFTBIND146` and asks you to declare it as a `<SwiftFrameworkDependency>`, which is the only way to link it (and to set `ForceLoad`). A dynamic framework next to a non-SwiftBindings project is linked automatically.
+A `<ProjectReference>` to such a classic binding project does not link its archive into your wrapper. If the xcframework sits next to it and is static (or any of its slices is not a dynamic framework), the build stops with `SWIFTBIND146` and asks you to declare it as a `<SwiftFrameworkDependency>`, which is the only way to link it (and to set `ForceLoad`). An xcframework whose every slice is a dynamic framework, next to a non-SwiftBindings project, is linked automatically. One that a SwiftBindings project in the same directory also supplies is treated as that project's.
 
 ### ModuleDatabase
 
