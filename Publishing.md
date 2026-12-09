@@ -108,23 +108,23 @@ Install the platform workload (`dotnet workload install ios`) or use a versioned
 
 ### SWIFTBIND040 — Dependency metadata
 
-What a `<SwiftFrameworkDependency>` needs at pack time depends on how the dependency is linked. The SDK reads each slice of the xcframework to tell.
+What a `<SwiftFrameworkDependency>` needs at pack time depends on how the dependency is linked. The SDK inspects each slice of the xcframework to determine whether it is static or dynamic.
 
-**A static library** (a library-type xcframework of `.a` archives, or a static framework) needs no metadata. The binding's Swift wrapper links its code, so your package already carries it into every app. Don't add a `PackageReference` or `NativeReference` for its native code:
+**A static library** (a library-type xcframework of `.a` archives, or a static framework) needs no metadata. The binding's Swift wrapper links its code, so your package already carries it into every app. Do not add a `PackageReference` or `NativeReference` for its native code. Declare only the `<SwiftFrameworkDependency>` item:
 
 ```xml
 <SwiftFrameworkDependency Include="../Common.xcframework" ForceLoad="true" />
 ```
 
-`ForceLoad="true"` (library-type xcframeworks only) links the whole archive. Use it when the library has components that register themselves from static initializers (C constructors, C++ globals, Objective-C `+load`) and nothing references them; without it the linker drops them. See [Static dependencies](Multi-Framework-Libraries#static-dependencies-are-linked-into-the-wrapper).
+`ForceLoad="true"` (library-type xcframeworks only) links the whole archive. Use it when the library has components that register themselves from static initializers (C constructors, C++ globals, Objective-C `+load`) and nothing references them. Without it, the linker drops them. See [Static dependencies](Multi-Framework-Libraries#static-dependencies-are-linked-into-the-wrapper).
 
-**A dynamic framework** is loaded by the wrapper at runtime, and your package does not ship it. It needs `PackageId` **and** `PackageVersion`, naming the package that does. Missing either is a pack-time error:
+**A dynamic framework** is loaded by the wrapper at runtime, and your package does not ship it. It needs `PackageId` **and** `PackageVersion` to identify the NuGet package that ships it. Missing either is a pack-time error:
 
 ```
-error SWIFTBIND040: SwiftFrameworkDependency 'Dep.xcframework' is a dynamic library (or its slices could not be read as static archives), and it is missing PackageId or PackageVersion metadata. This binding's wrapper loads it at runtime, but this package does not ship it, so the app must get it from the package that does. ...
+error SWIFTBIND040: SwiftFrameworkDependency 'Dep.xcframework' is a dynamic library (or its slices could not be read as static archives) and is missing PackageId or PackageVersion metadata. This binding's wrapper loads it at runtime, and this package does not ship it. ...
 ```
 
-The metadata does **not** inject a `<PackageReference>`. Add the matching one yourself (or a `<ProjectReference>` to the project that packs it), so NuGet makes it a dependency of your package. See `SWIFTBIND081` if you get `CS0246` on a generated type.
+The metadata does **not** inject a `<PackageReference>`. Add the matching `<PackageReference>` yourself (or a `<ProjectReference>` to the project that packs it) so NuGet records it as a dependency of your package. See `SWIFTBIND081` if you get `CS0246` on a generated type.
 
 ```xml
 <SwiftFrameworkDependency Include="../Dep.xcframework"
@@ -133,7 +133,7 @@ The metadata does **not** inject a `<PackageReference>`. Add the matching one yo
 <PackageReference Include="Dep.Swift.iOS" Version="1.0.0" />
 ```
 
-An xcframework whose slices can't be read, or mix static and dynamic, is treated as dynamic.
+An xcframework whose slices cannot be read, or that mixes static and dynamic slices, is treated as dynamic.
 
 ---
 
@@ -224,7 +224,7 @@ dotnet pack FeatureModule.Swift.iOS --no-build -c Release /p:Version=2.5.0 -o pa
 
 ### Dependency declaration
 
-Use `<ProjectReference>` alone for sibling binding projects in the same solution — the SDK auto-discovers the sibling's xcframework and wires it through the generator, wrapper compiler, and `dotnet pack` (transitive `<PackageReference>`) automatically. Use `<SwiftFrameworkDependency>` for pre-built xcframeworks that have no sibling binding project. A static one needs no metadata: the wrapper links its code and your package carries it. A dynamic one needs `PackageId` and `PackageVersion` naming the package that ships it, plus a reference to that package ([SWIFTBIND040](#swiftbind040--dependency-metadata)). See [Multi-Framework Libraries](Multi-Framework-Libraries) for the full dependency guide.
+Use `<ProjectReference>` alone for sibling binding projects in the same solution. The SDK discovers the sibling's xcframework and wires it through the generator, wrapper compiler, and `dotnet pack` (as a transitive `<PackageReference>`) automatically. Use `<SwiftFrameworkDependency>` for pre-built xcframeworks that have no sibling binding project. A static dependency needs no metadata because the wrapper links its code and your package carries it. A dynamic dependency needs `PackageId` and `PackageVersion` naming the package that ships it, plus a reference to that package ([SWIFTBIND040](#swiftbind040--dependency-metadata)). See [Multi-Framework Libraries](Multi-Framework-Libraries) for the full dependency guide.
 
 ---
 

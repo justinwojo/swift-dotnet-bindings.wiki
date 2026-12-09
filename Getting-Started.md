@@ -175,7 +175,7 @@ For pre-built xcframeworks that aren't sibling projects:
 </ItemGroup>
 ```
 
-This adds a `-F` search path for wrapper compilation. For a **dynamic** framework, `PackageId` and `PackageVersion` are **required at pack time** (`SWIFTBIND040`): they identify the NuGet package that ships it. They do **not** inject a `<PackageReference>`: add a matching `<PackageReference>` (or a `<ProjectReference>` for a sibling) yourself so the dependency's C# types are on the compile, or the generated code fails with `CS0246` (`SWIFTBIND081`). A **static** dependency (`.a` archives or a static framework) needs no metadata: the wrapper links its code and your package carries it. See [Static dependencies](Multi-Framework-Libraries#static-dependencies-are-linked-into-the-wrapper).
+This adds a `-F` search path for wrapper compilation. For a **dynamic** framework, `PackageId` and `PackageVersion` are **required at pack time** (`SWIFTBIND040`) to identify the NuGet package that ships it. They do **not** inject a `<PackageReference>`. Add a matching `<PackageReference>` (or a `<ProjectReference>` for a sibling project) yourself so the dependency's C# types are available when compiling, or the build fails with `SWIFTBIND081` (or `CS0246` in generated code). A **static** dependency (`.a` archives or a static framework) needs no metadata because the wrapper links its code and your package carries it. See [Static dependencies](Multi-Framework-Libraries#static-dependencies-are-linked-into-the-wrapper).
 
 For complex multi-vendor setups with internal dependencies and cross-module resolution, see [Multi-Framework Libraries](Multi-Framework-Libraries).
 
