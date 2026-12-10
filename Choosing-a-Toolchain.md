@@ -106,7 +106,7 @@ This is the pairing from earlier releases, and nothing about it changes in 11.0.
    ```
 
    ```xml
-   <Project Sdk="SwiftBindings.Sdk/11.1.1">
+   <Project Sdk="SwiftBindings.Sdk/11.1.3">
      <PropertyGroup>
        <TargetFramework>net10.0-ios</TargetFramework>
      </PropertyGroup>

@@ -132,7 +132,7 @@ Or, for local development, use a project reference instead:
 
 Both approaches bundle the native xcframeworks into your app automatically. The consumer doesn't need the Swift Bindings SDK or any Swift knowledge.
 
-> **Do not** use a bare `<Reference>` to the binding DLL — this copies only the managed assembly without the native frameworks, causing linker errors (`IL7000`, `MT4116`). Always use `<PackageReference>` or `<ProjectReference>`. See [Troubleshooting](Troubleshooting#linker-errors-when-consuming-bindings).
+> **Do not** use a bare `<Reference>` to the binding DLL. It copies only the managed assembly, without the native frameworks or `SwiftBindings.Runtime`, causing linker errors (`IL7000`, `MT4116`) or a `TypeLoadException` at runtime. Always use `<PackageReference>` or `<ProjectReference>`. See [Troubleshooting](Troubleshooting#linker-errors-when-consuming-bindings).
 
 ```csharp
 using MyLibrary;
