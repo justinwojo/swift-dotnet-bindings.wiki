@@ -84,7 +84,7 @@ Bindings generated before the epoch existed are refused as well. Binding package
 epoch 0 (from an unversioned build) are also refused, including every `SwiftBindings.Apple` package
 published before 11.0.0. If the error names `SwiftBindings.Apple`, remove your explicit reference
 (the SDK and the packages that need it bring in the matching version), or update the package to the
-version released with your SDK (27.2.1 for 11.1). A project reference that records epoch 0 is still accepted. Referenced libraries that only use
+version released with your SDK (27.2.2 for 11.1.3). A project reference that records epoch 0 is still accepted. Referenced libraries that only use
 the runtime (rather than being generated bindings) are not checked, and neither is a `0.0.0-dev`
 runtime. There is no opt-out. Rebuild the binding with the same `SwiftBindings.Sdk` minor version as
 the runtime, or reference a binding package built with that version.

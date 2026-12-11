@@ -32,7 +32,7 @@ Open each binding project's `.csproj` and update the SDK version:
 
 The SDK automatically references the matching `SwiftBindings.Runtime`, so the SDK pin is the only version you set. Generated projects declare a bounded Runtime range (for 0.20.x: `[0.20.0, 0.21.0)`) so a Runtime **patch** floats forward and a Runtime **minor** cannot load under an older binding. See [Version Coexistence](Version-Coexistence) for why the range is bounded, and why two bindings built a Runtime-minor apart cannot be installed together.
 
-> **`SwiftBindings.Apple` supplement.** Per-framework packages (`SwiftBindings.Apple.CryptoKit`, `SwiftBindings.Apple.StoreKit2`, …) reference a single shared [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) supplement transitively. It carries Swift-only value types that have no ObjC bridge. Its version tracks the Apple SDK (`27.2.0` with 11.0.0, `27.2.1` with 11.1.0 through 11.1.3), while the SDK, Runtime and Templates packages follow semver. Through 0.19.0 the supplement declared a floor-only Runtime range, so **26.2.8** served 0.16 through 0.19.0 without a republish. From 11.0.0 the runtime checks it like any other binding, so if you reference `SwiftBindings.Apple` directly, update it along with the SDK. See [Apple Frameworks](Apple-Frameworks).
+> **`SwiftBindings.Apple` supplement.** Per-framework packages (`SwiftBindings.Apple.CryptoKit`, `SwiftBindings.Apple.StoreKit2`, …) reference a single shared [`SwiftBindings.Apple`](https://www.nuget.org/packages/SwiftBindings.Apple) supplement transitively. It carries Swift-only value types that have no ObjC bridge. Its version tracks the Apple SDK (`27.2.0` with 11.0.0, `27.2.1` with 11.1.0 through 11.1.2, `27.2.2` with 11.1.3), while the SDK, Runtime and Templates packages follow semver. Through 0.19.0 the supplement declared a floor-only Runtime range, so **26.2.8** served 0.16 through 0.19.0 without a republish. From 11.0.0 the runtime checks it like any other binding, so if you reference `SwiftBindings.Apple` directly, update it along with the SDK. See [Apple Frameworks](Apple-Frameworks).
 
 Then rebuild:
 
@@ -74,7 +74,7 @@ Then rebuild the app. If the binding author regenerated on 0.19.0, **your call s
 
 From 11.0.0 on, an iOS, tvOS or Mac Catalyst app that runs on Mono (.NET 10) or on .NET 11 CoreCLR checks each binding it references and stops the build with `SWIFTBIND132` if one makes Swift calls those engines can mishandle and was built without the records the check reads. Update that package to a version built with 11.0.0 or later. See [New: apps check the bindings they reference](#new-apps-check-the-bindings-they-reference-swiftbind132).
 
-From 11.1.0 on, an app on the 11.1 runtime needs every binding package built with 11.1.0 or later, including the `SwiftBindings.Apple.*` framework packages at 27.2.1. See [What 11.1 changes](#what-111-changes).
+From 11.1.0 on, an app on the 11.1 runtime needs every binding package built with 11.1.0 or later, including the `SwiftBindings.Apple.*` framework packages at 27.2.2. See [What 11.1 changes](#what-111-changes).
 
 ---
 
@@ -84,12 +84,12 @@ From 11.1.0 on, an app on the 11.1 runtime needs every binding package built wit
 
 - **11.1.1** restores default parameter values that 11.1.0 removed from existing overloads.
 - **11.1.2** links a static `<SwiftFrameworkDependency>` into your binding's wrapper, so `dotnet pack` no longer requires a separate package for that dependency. See [Multi-Framework Libraries — Static dependencies](Multi-Framework-Libraries#static-dependencies-are-linked-into-the-wrapper).
-- **11.1.3** fixes `SWIFTBIND136` errors that named non-SwiftBindings packages, such as `Microsoft.Maui.Core`, and stopped MAUI apps from building. If you publish a binding, update to 11.1.3 and repack it. If you consume a binding packed with an earlier 11.1 SDK, add `<PackageReference Include="SwiftBindings.Runtime" Version="11.1.3" />` to your app.
+- **11.1.3** fixes `SWIFTBIND136` errors that named non-SwiftBindings packages, such as `Microsoft.Maui.Core`, and stopped MAUI apps from building. If you publish a binding, update to 11.1.3 and repack it. If you consume a binding packed with an earlier 11.1 SDK, add `<PackageReference Include="SwiftBindings.Runtime" Version="11.1.3" />` to your app. If your app references `SwiftBindings.Apple` directly, update it to 27.2.2, which requires the fixed runtime.
 
 ### Upgrading from 11.0.x
 
 1. Bump each binding project's SDK pin to `11.1.3`, as in [How to upgrade](#how-to-upgrade), and rebuild. **Regenerate every binding.** The 11.1 runtime refuses a binding built with 11.0 when the app loads it (`SwiftRuntimeContractMismatchException`), and the build stops earlier with `SWIFTBIND144` when it can see the mismatch.
-2. Update the `SwiftBindings.Apple.*` framework packages (such as `SwiftBindings.Apple.StoreKit2`) to `27.2.1`. If you reference `SwiftBindings.Apple` or `SwiftBindings.Runtime` directly, update those too: `SwiftBindings.Apple` 27.2.1 needs `SwiftBindings.Runtime` 11.1.0 or later.
+2. Update the `SwiftBindings.Apple.*` framework packages (such as `SwiftBindings.Apple.StoreKit2`) to `27.2.2`. If you reference `SwiftBindings.Apple` or `SwiftBindings.Runtime` directly, update those too: `SwiftBindings.Apple` 27.2.2 needs `SwiftBindings.Runtime` 11.1.3 or later.
 3. Rebuild anything compiled against an 11.0 binding, and follow the compiler errors and warnings through the changes below.
 
 A binding built with an earlier 11.1 release still loads on the 11.1.3 runtime. Rebuild it with 11.1.3, and repack if you publish, to pick up the patch changes above.
@@ -121,7 +121,7 @@ More of a typical library binds: enum initializers, protocol-extension members, 
 
 If the generator reports `SWIFTBIND145`, it skipped a member (or stopped generation) due to a generator bug. See [Troubleshooting](Troubleshooting#generator-errors).
 
-The `SwiftBindings.Apple` supplement version is `27.2.1`.
+The `SwiftBindings.Apple` supplement version is `27.2.2`.
 
 ---
 

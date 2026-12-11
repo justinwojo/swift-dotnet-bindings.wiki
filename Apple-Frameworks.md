@@ -49,7 +49,7 @@ dotnet add package SwiftBindings.Apple.WeatherKit
 ### 1. Install the NuGet package
 
 ```bash
-dotnet add package SwiftBindings.Apple.WeatherKit --version 27.2.1
+dotnet add package SwiftBindings.Apple.WeatherKit --version 27.2.2
 ```
 
 ### 2. Write C# code
@@ -165,7 +165,7 @@ For example, a package built against the iOS 26.2 SDK has version **26.2.x**. Th
 
 | Package Version | Built Against | Minimum Deployment Target |
 |-----------------|---------------|---------------------------|
-| 27.2.1 | iOS/macOS/tvOS 27.2 SDK, plus a copy for .NET 10 apps on Xcode 26 ([see Build and run](#3-build-and-run)) | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 on .NET 10. macOS 14.0 and Mac Catalyst 17.0 on .NET 11. |
+| 27.2.2 | iOS/macOS/tvOS 27.2 SDK, plus a copy for .NET 10 apps on Xcode 26 ([see Build and run](#3-build-and-run)) | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 on .NET 10. macOS 14.0 and Mac Catalyst 17.0 on .NET 11. |
 | 26.2.8 | iOS/macOS/tvOS 26.2 SDK | iOS 15.0 / macOS 12.0 / Mac Catalyst 15.0 / tvOS 15.0 |
 
 The **minimum deployment target** is the oldest OS version your app can run on. The **SDK version** determines which APIs are available in the bindings. APIs introduced after the minimum deployment target are still present in the bindings, but may not be available at runtime on older OS versions. Use .NET's platform guards to check availability:
@@ -217,7 +217,7 @@ When a framework supports multiple platforms (like CryptoKit on iOS, macOS, Mac 
 </PropertyGroup>
 
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.Apple.CryptoKit" Version="27.2.1" />
+  <PackageReference Include="SwiftBindings.Apple.CryptoKit" Version="27.2.2" />
 </ItemGroup>
 ```
 
@@ -230,7 +230,7 @@ If your app targets multiple Apple platforms, reference the same package from ea
 ```xml
 <!-- Shared across all platform targets -->
 <ItemGroup>
-  <PackageReference Include="SwiftBindings.Apple.WeatherKit" Version="27.2.1" />
+  <PackageReference Include="SwiftBindings.Apple.WeatherKit" Version="27.2.2" />
 </ItemGroup>
 ```
 
