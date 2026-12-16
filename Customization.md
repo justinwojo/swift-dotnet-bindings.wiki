@@ -182,6 +182,29 @@ Declares a dependency xcframework that your library imports. Each item adds a `-
 
 > **Tip:** For sibling binding projects in the same solution, prefer `<ProjectReference>` instead — the SDK auto-resolves dependency xcframework search paths and module databases. See [Framework Dependencies](Getting-Started#framework-dependencies).
 
+#### Downloading an xcframework during the build
+
+To download or unzip an xcframework as part of the build, run your target before `BeforeBuild`:
+
+```xml
+<Target Name="DownloadFramework" BeforeTargets="BeforeBuild" Condition="!Exists('MyLib.xcframework')">
+  <DownloadFile SourceUrl="https://example.com/MyLib.xcframework.zip" DestinationFolder="$(IntermediateOutputPath)">
+    <Output TaskParameter="DownloadedFile" PropertyName="_MyLibZip" />
+  </DownloadFile>
+  <Exec Command="unzip -q &quot;$(_MyLibZip)&quot; -d &quot;$(MSBuildProjectDirectory)&quot;" />
+</Target>
+```
+
+In SDK 11.1.3 and earlier, use `BeforeTargets="MaciOSPrepareForBuild"` instead. In those versions, a target with `BeforeTargets="BeforeBuild"` runs after the SDK reads the xcframework, so a clean build fails with `SWIFTBIND003` or `SWIFTBIND001`.
+
+If another project downloads an xcframework that this project declares as a `<SwiftFrameworkDependency>`, reference that project so it is built first:
+
+```xml
+<ProjectReference Include="../MyDependency/MyDependency.csproj" ReferenceOutputAssembly="false" />
+```
+
+With `ReferenceOutputAssembly="false"`, the reference only sets the build order. It does not add the other project's assembly, its native libraries, or a package dependency to this binding.
+
 ### `SwiftModuleDatabase`
 
 Provides module database XML files for cross-module type resolution. Typically consumed automatically from NuGet packages (which include `{Module}Database.xml` in their `buildTransitive/` folder). You only need to declare these manually when consuming pre-built module databases outside of NuGet.

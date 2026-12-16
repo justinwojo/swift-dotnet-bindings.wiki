@@ -60,6 +60,8 @@ Standard MSBuild project references between sibling binding projects. **This is 
 
 For a sibling binding project, `ProjectReference` alone is sufficient. You do **not** need to duplicate the declaration with a `<SwiftFrameworkDependency>` item.
 
+A reference with `ReferenceOutputAssembly="false"` only sets the build order, so none of the above applies to it. Use this when you only need the other project to download or build an xcframework that you declare as a `<SwiftFrameworkDependency>`.
+
 ### SwiftFrameworkDependency
 
 Use `SwiftFrameworkDependency` for dependencies that have no sibling binding csproj to reference — internal frameworks (ObjC-only or binary-only helpers without public Swift API), and external pre-built xcframeworks that live outside the vendor directory. For sibling binding projects, prefer `ProjectReference`.
